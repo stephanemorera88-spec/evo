@@ -1,0 +1,25 @@
+03:01:54 page module start
+03:02:29 sentence: add distortion | rack  | f1 off | warp off 0.00
+03:02:29 ops: [{"op":"insert","module":"distortion","bus":"main","position":"end","with":{}}] | accepted 1 rejected 0
+03:02:29 applied 0 writes + rack | Distortion inserted on main at slot 0
+03:02:31 sentence: add a low-pass filter | rack distortion | f1 off | warp off 0.00
+03:02:31 ops: [{"op":"enable","target":"filter1","with":{"type":"lp_12"}},{"op":"route","from":"oscA","to":"filter1"},{"op":"route","from":"oscB","to":"filter1"}] | accepted 3 rejected 0
+03:02:31 applied 4 writes | filter1 on with type lp_12 · oscA routed to filter1 · oscB routed to filter1
+03:03:09 sentence: FM from B | rack distortion | f1 on 2000 | warp off 0.00
+03:03:09 ops: [{"op":"set","target":"oscA.warp1.mode","value":"fm"},{"op":"set","target":"oscA.warp1.source","value":"oscB"},{"op":"set","target":"oscA.warp1.amount","value":0.3}] | accepted 3 rejected 0
+03:03:09 applied 3 writes | Oscillator A warp 1 mode: off to fm · Oscillator A warp 1 source: oscB to oscB · Oscillator A warp 1 amount: 0 to 0.3
+03:03:11 sentence: change the saw wave | rack distortion | f1 on 2000 | warp fm 0.30
+03:03:11 ask: Change the saw on oscA to what? (sine, triangle, saw, square, pulse, or a wavetable name)
+03:03:12 sentence: change the saw to a square | rack distortion | f1 on 2000 | warp fm 0.30
+03:03:12 ops: [{"op":"set","target":"oscA.wavetable","value":"default_shapes"},{"op":"set","target":"oscA.wtPos","value":1}] | accepted 2 rejected 0
+03:03:12 applied 2 writes | Oscillator A wavetable: default_shapes to default_shapes · Oscillator A WT position: 0.66 to 1
+03:03:14 sentence: up 7 semitones | rack distortion | f1 on 2000 | warp fm 0.30
+03:03:14 ops: [{"op":"nudge","target":"oscA.semi","amount":7,"unit":"semitones"},{"op":"nudge","target":"oscB.semi","amount":7,"unit":"semitones"}] | accepted 2 rejected 0
+03:03:14 applied 2 writes | Oscillator A semitones: 0 semitones to 7 semitones · Oscillator B semitones: 0 semitones to 7 semitones
+03:03:15 sentence: warmer | rack distortion | f1 on 2000 | warp fm 0.30
+03:03:15 ops: [{"op":"move","name":"warmer","strength":1}] | accepted 1 rejected 0
+03:03:15 applied 2 writes | move "warmer" (1x): Filter 1 cutoff: 2000 hz to 873 hz; Distortion mode: tube to tube
+03:03:17 sentence: put a plate reverb on it, 30 percent | rack distortion | f1 on 873 | warp fm 0.30
+03:03:17 ops: [{"op":"insert","module":"reverb","bus":"main","position":"end","with":{"mode":"plate","mix":0.3}}] | accepted 1 rejected 0
+03:03:17 applied 0 writes + rack | Reverb inserted on main at slot 1 with mode plate, mix 0.3
+03:03:18 sentence: undo | rack distortion,reverb | f1 on 873 | warp fm 0.30

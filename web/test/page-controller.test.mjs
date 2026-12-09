@@ -1,0 +1,799 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import {
+  FLAW_THRESHOLDS,
+  createPageController,
+  evaluateFlaws,
+  macroNamesFromPatch,
+} from '../page-controller.mjs';
+import { toConsoleNorm, fromConsoleNorm, mountAnalogConsole } from '../analog-console.js';
+import { computeSignals } from '../signals.mjs';
+import { createSession, say, exportSession } from '../../lang/session.mjs';
+import { defaultPatch, lookup } from '../../lang/validate.mjs';
+import { initFreshPatch } from '../../lang/fresh.mjs';
+
+const schema = JSON.parse(
+  readFileSync(new URL('../../lang/schema/params.json', import.meta.url), 'utf8'),
+);
+
+function createFakeHost(overrides = {}) {
+  const calls = {
+    edits: [],
+    savedSessions: [],
+    macroNames: [],
+    notesOn: [],
+    notesOff: [],
+    logs: [],
+  };
+  let savedSessionJson = overrides.savedSession ?? null;
+  let savedPatchJson = overrides.savedPatch ?? null;
+  let hostParams = overrides.hostParams ?? null;
+  const timers = [];
+  let nowMs = overrides.initialNowMs ?? 1000;
+
+  const host = {
+    async applyEdits(writes, rack, patchJson, sessionJson) {
+      calls.edits.push({ writes, rack, patchJson, sessionJson });
+      if (typeof patchJson === 'string') savedPatchJson = patchJson;
+      if (typeof sessionJson === 'string') savedSessionJson = sessionJson;
+      return Array.isArray(writes) ? writes.length : 0;
+    },
+    async saveSession(sessionJson, patchJson) {
+      calls.savedSessions.push({ sessionJson, patchJson });
+      savedSessionJson = sessionJson;
+      savedPatchJson = patchJson;
+    },
+    async getSession() {
+      return savedSessionJson;
+    },
+    async getPatch() {
+      return savedPatchJson;
+    },
+    async getHostParams() {
+      return hostParams;
+    },
+    setMacroNames(names) {
+      calls.macroNames.push([...names]);
+    },
+    noteOn(note, velocity) {
+      calls.notesOn.push({ note, velocity });
+    },
+    noteOff(note) {
+      calls.notesOff.push({ note });
+    },
+    log(msg) {
+      calls.logs.push(msg);
+    },
+  };
+
+  return {
+    host,
+    calls,
+    timers,
+    now: () => nowMs,
+    advanceMs(ms) {
+      nowMs += ms;
+      return nowMs;
+    },
+    setTimer(fn, delayMs) {
+      const entry = { fn, due: nowMs + delayMs, cleared: false };
+      timers.push(entry);
+      return entry;
+    },
+    clearTimer(entry) {
+      if (entry) entry.cleared = true;
+    },
+    flushDueTimers() {
+      for (const t of timers) {
+        if (!t.cleared && t.due <= nowMs) {
+          t.cleared = true;
+          t.fn();
+        }
+      }
+    },
+    getSavedSession: () => savedSessionJson,
+    getSavedPatch: () => savedPatchJson,
+    setHostParams: (hp) => { hostParams = hp; },
+  };
+}
+
+function makeController(env, extraOpts = {}) {
+  return createPageController(schema, {
+    host: env.host,
+    creatures: ['glass', 'alive', 'example', 'alive-glow'],
+    now: env.now,
+    setTimer: env.setTimer,
+    clearTimer: env.clearTimer,
+    ...extraOpts,
+  });
+}
+
+test('fresh instance restore pushes full resync and syncs default macro names', async () => {
+  const env = createFakeHost();
+  const ctl = makeController(env);
+  const res = await ctl.restore();
+
+  assert.equal(res.restored, false);
+  assert.equal(res.creature, 'glass');
+  assert.equal(env.calls.edits.length, 1);
+  assert.ok(env.calls.edits[0].writes.length > 100, 'fresh resync encodes all static + slot params');
+  assert.ok(env.calls.edits[0].rack !== null, 'fresh resync includes initial rack and matrix');
+  assert.ok(typeof env.calls.edits[0].sessionJson === 'string');
+
+  assert.deepEqual(ctl.getMacroNames(), [
+    'Cutoff',
+    'Resonance',
+    'Drive',
+    'Wobble Rate',
+    'Wobble',
+    'Width',
+    'Space',
+    'Growl',
+  ]);
+  assert.equal(env.calls.macroNames.length, 1);
+  assert.deepEqual(env.calls.macroNames[0], ctl.getMacroNames());
+});
+
+test('saved session and fallback patch restore preserve undo history, creature choice, pre-release names, and live host automation', async () => {
+  // Build a session with an undo entry, conversational focus, and custom creature choice
+  const prior = createSession(schema, { init: (p) => initFreshPatch(p, schema) });
+  say(prior, 'set filter 1 cutoff to 950 hz');
+  const snapObj = JSON.parse(exportSession(prior));
+  snapObj.creature = 'alive-glow';
+
+  const env = createFakeHost({
+    savedSession: JSON.stringify(snapObj),
+    hostParams: { macros: [0.25, 0.5, 0, 0, 0, 0, 0, 0.75], level: 0.62 },
+  });
+  const ctl = makeController(env);
+  const res = await ctl.restore();
+
+  assert.equal(res.restored, true);
+  assert.equal(ctl.selectedCreature, 'alive-glow');
+  assert.equal(env.calls.edits.length, 0, 'restored session must not overwrite host automation with defaults');
+  assert.equal(ctl.getPatch().filter1.cutoff, 950);
+  assert.equal(ctl.getPatch().macro1.value, 0.25);
+  assert.equal(ctl.getPatch().macro2.value, 0.5);
+  assert.equal(ctl.getPatch().macro8.value, 0.75);
+  assert.equal(ctl.getPatch().master.level, 0.62);
+
+  // Restored undo history works immediately across reopen
+  const undone = await ctl.undo({ skipAudition: true });
+  assert.equal(undone.resync, true);
+  assert.equal(ctl.getPatch().filter1.cutoff, 2000);
+
+  // Fallback getPatch restore with pre-release filter type migration ("mg_ladder" -> "ladder")
+  const legacyPatch = defaultPatch(schema);
+  legacyPatch.filter1.type = 'mg_ladder';
+  legacyPatch.analog = { drift: 'corrupt', warmth: 0.4 };
+  const env2 = createFakeHost({ savedPatch: JSON.stringify(legacyPatch) });
+  const ctl2 = makeController(env2);
+  const res2 = await ctl2.restore();
+  assert.equal(res2.restored, true);
+  assert.equal(ctl2.getPatch().filter1.type, 'ladder');
+  assert.equal(ctl2.getPatch().analog.drift, 0.15, 'ensurePatchShape repairs non-finite floats');
+  assert.equal(ctl2.getPatch().analog.warmth, 0.4);
+});
+
+test('sentence submission encodes static writes, structural rack/matrix edits, string macro renames, tier-2 fallback, and audition notes', async () => {
+  const env = createFakeHost();
+  const ctl = makeController(env, {
+    createModelAdapter: () => async () => ({
+      ops: [{ op: 'set', target: 'analog.warmth', value: 0.77 }],
+      say: 'Warmed analog bus',
+      ramp_ms: 260,
+    }),
+  });
+  await ctl.restore();
+  env.calls.edits.length = 0;
+
+  const echoes = [];
+  ctl.onEcho((m) => echoes.push(m));
+
+  // 1. Static parameter sentence
+  const r1 = await ctl.submitSentence('attack to 60 ms');
+  assert.equal(r1.kind, 'applied');
+  assert.equal(env.calls.edits.length, 1);
+  assert.equal(env.calls.edits[0].rack, null);
+  assert.deepEqual(env.calls.edits[0].writes, [
+    { index: ctl.codec.paramIndex('env1.attack'), value: 60, rampMs: 180 },
+  ]);
+  assert.equal(env.calls.notesOn.length, 1, 'accepted sentence triggers audition note');
+
+  // Duplicate submit within 600 ms is ignored
+  env.advanceMs(200);
+  const dup = await ctl.submitSentence('attack to 60 ms');
+  assert.equal(dup, null);
+  assert.equal(env.calls.edits.length, 1);
+
+  // Audition timer releases note after hold duration
+  env.advanceMs(2000);
+  env.flushDueTimers();
+  assert.equal(env.calls.notesOff.length, 1, 'audition timer releases note cleanly');
+
+  // 2. Structural sentence adding rack module on bus1 and mapping macro 2
+  env.advanceMs(700);
+  env.calls.edits.length = 0;
+  const r2 = await ctl.submitSentence('add a delay on bus 1, macro 2 controls delay mix');
+  assert.equal(r2.structural, true);
+  assert.equal(env.calls.edits.length, 1);
+  assert.ok(env.calls.edits[0].rack !== null);
+  assert.ok(env.calls.edits[0].rack.slots.some((s) => s.bus === 1 && s.type === ctl.codec.fxTypes.indexOf('delay')));
+  assert.ok(
+    env.calls.edits[0].rack.rows.some((row) => row.target === ctl.codec.targetIndex(ctl.getPatch(), 'fx.bus1[0].mix')),
+  );
+
+  // 3. String-only macro rename still persists patchJson & sessionJson and updates host macro names
+  env.advanceMs(700);
+  env.calls.edits.length = 0;
+  const macroBefore = env.calls.macroNames.length;
+  await ctl.submitSentence('call macro 1 Shimmer');
+  assert.equal(ctl.getMacroNames()[0], 'Shimmer');
+  assert.equal(env.calls.macroNames.length, macroBefore + 1);
+  assert.equal(env.calls.edits.length, 1, 'string-only macro rename must still persist patchJson/sessionJson');
+  assert.deepEqual(env.calls.edits[0].writes, []);
+  assert.match(env.calls.edits[0].patchJson, /"Shimmer"/);
+
+  // 4. Open-ended Tier-2 fallback with key active uses model ops and custom rampMs
+  ctl.setGeminiKey('AIzaSyFakeKeyLongEnoughForAdapter12345');
+  env.advanceMs(700);
+  env.calls.edits.length = 0;
+  await ctl.submitSentence('give it cozy tape glow');
+  assert.equal(ctl.getPatch().analog.warmth, 0.77);
+  assert.equal(env.calls.edits[0].writes[0].rampMs, 260);
+  assert.match(echoes.at(-1), /Warmed analog bus/);
+});
+
+test('sculpting drag enforces 8px threshold, opens Filter 1 fully to 20000 Hz, keeps Core vertical drag to warmth only, and commits as 1 undo step', async () => {
+  const env = createFakeHost();
+  const ctl = makeController(env);
+  await ctl.restore();
+  env.calls.edits.length = 0;
+  env.calls.notesOn.length = 0;
+  env.calls.notesOff.length = 0;
+
+  // 1. Sub-8px click plays & releases region audition note without sculpting or adding undo history
+  const startHistory = ctl.session.history.length;
+  const downClick = ctl.beginSculpt({ pointerId: 1, clientX: 560, clientY: 350, width: 1120, height: 700 });
+  assert.equal(downClick.zone, 'core');
+  assert.equal(downClick.midiNote, 48);
+  assert.equal(env.calls.notesOn.length, 1);
+  ctl.moveSculpt({ pointerId: 1, clientX: 564, clientY: 347, width: 1120, height: 700 });
+  const endClick = await ctl.endSculpt({ pointerId: 1 });
+  assert.equal(endClick.sculpted, false);
+  assert.equal(ctl.session.history.length, startHistory);
+  assert.equal(env.calls.notesOff.length, 1);
+
+  // 2. Crown vertical drag opens Filter 1 ALL THE WAY to 20000 Hz (not capped at 18000 Hz)
+  // First close Filter 1 down to 600 Hz so we verify sweeping from dark all the way to fully open
+  await ctl.submitSentence('turn on filter 1, set filter 1 cutoff to 600 hz', { skipAudition: true });
+  const historyBeforeCrown = ctl.session.history.length;
+  env.calls.edits.length = 0;
+
+  const crownDown = ctl.beginSculpt({ pointerId: 2, clientX: 560, clientY: 160, width: 1120, height: 700 });
+  assert.equal(crownDown.zone, 'crown');
+  // Multiple live drag frames upward
+  ctl.moveSculpt({ pointerId: 2, clientX: 560, clientY: 120, width: 1120, height: 700 });
+  ctl.stepFrame(env.advanceMs(16));
+  ctl.moveSculpt({ pointerId: 2, clientX: 560, clientY: 10, width: 1120, height: 700 });
+  ctl.stepFrame(env.advanceMs(16));
+  assert.ok(
+    env.calls.edits.every((c) => c.sessionJson === null),
+    'live sculpt preview frames do not serialize full session history',
+  );
+  assert.equal(ctl.session.history.length, historyBeforeCrown, 'live frames add zero history steps');
+
+  const crownEnd = await ctl.endSculpt({ pointerId: 2 });
+  assert.equal(crownEnd.sculpted, true);
+  assert.equal(ctl.getPatch().filter1.on, 1);
+  assert.equal(ctl.getPatch().filter1.cutoff, 20000, 'Filter 1 opens fully to 20000 Hz');
+  assert.equal(ctl.session.history.length, historyBeforeCrown + 1, 'entire drag commits as 1 undo step');
+
+  // 1-step undo restores exact pre-drag cutoff (600 Hz)
+  await ctl.undo({ skipAudition: true });
+  assert.equal(ctl.getPatch().filter1.cutoff, 600);
+
+  // Also verify Crown vertical drag starting with Filter 1 OFF enables Filter 1, routes oscs, and opens to 20000 Hz
+  await ctl.undo({ skipAudition: true }); // undo 'turn on filter 1, set filter 1 cutoff to 600 hz'
+  assert.equal(ctl.getPatch().filter1.on, 0);
+  const offBefore = ctl.session.history.length;
+  ctl.beginSculpt({ pointerId: 3, clientX: 560, clientY: 150, width: 1120, height: 700 });
+  ctl.moveSculpt({ pointerId: 3, clientX: 560, clientY: 20, width: 1120, height: 700 });
+  await ctl.endSculpt({ pointerId: 3 });
+  assert.equal(ctl.getPatch().filter1.on, 1);
+  assert.equal(ctl.getPatch().filter1.cutoff, 20000);
+  assert.equal(ctl.getPatch().oscA.route, 'filter1');
+  assert.equal(ctl.getPatch().oscB.route, 'filter1');
+  assert.equal(ctl.session.history.length, offBefore + 1);
+  await ctl.undo({ skipAudition: true });
+  assert.equal(ctl.getPatch().filter1.on, 0);
+
+  // 3. Core vertical drag edits analog.warmth ONLY and never lowers sub.level (Settled Q3)
+  ctl.editParam('sub.on', 1);
+  ctl.editParam('sub.level', 0.82);
+  const subLevelBefore = ctl.getPatch().sub.level;
+  const warmthBefore = ctl.getPatch().analog.warmth;
+  const histBeforeCore = ctl.session.history.length;
+
+  ctl.beginSculpt({ pointerId: 4, clientX: 560, clientY: 350, width: 1120, height: 700 });
+  // Drag down and up on Core
+  ctl.moveSculpt({ pointerId: 4, clientX: 560, clientY: 520, width: 1120, height: 700 });
+  assert.equal(ctl.getPatch().sub.level, subLevelBefore, 'Core downward drag must never lower sub.level');
+  ctl.moveSculpt({ pointerId: 4, clientX: 560, clientY: 200, width: 1120, height: 700 });
+  await ctl.endSculpt({ pointerId: 4 });
+
+  assert.ok(ctl.getPatch().analog.warmth > warmthBefore, 'Core upward drag increases analog.warmth');
+  assert.equal(ctl.getPatch().sub.level, subLevelBefore, 'Core vertical drag leaves sub.level untouched');
+  assert.equal(ctl.getPatch().sub.on, 1, 'Core vertical drag leaves sub.on untouched');
+  assert.equal(ctl.session.history.length, histBeforeCore + 1);
+
+  await ctl.undo({ skipAudition: true });
+  assert.equal(ctl.getPatch().analog.warmth, warmthBefore);
+
+  // 4. Wings horizontal drag sets unison >= 3, width, and detune as 1 undo step
+  const histBeforeWings = ctl.session.history.length;
+  ctl.beginSculpt({ pointerId: 5, clientX: 280, clientY: 350, width: 1120, height: 700 });
+  ctl.moveSculpt({ pointerId: 5, clientX: 440, clientY: 352, width: 1120, height: 700 });
+  await ctl.endSculpt({ pointerId: 5 });
+  assert.equal(ctl.getPatch().oscA.unison.count, 3);
+  assert.equal(ctl.session.history.length, histBeforeWings + 1);
+});
+
+test('unified Flaw evaluation uses identical Signals thresholds (0.35 / 0.35 / 0.42) for heal chips and console badges', async () => {
+  assert.deepEqual(FLAW_THRESHOLDS, { mud: 0.35, phase: 0.35, strain: 0.42 });
+
+  const env = createFakeHost();
+  const ctl = makeController(env);
+  await ctl.restore();
+  ctl.awaken(true);
+
+  const flawEvents = [];
+  let latestConsoleFlaws = null;
+  ctl.onFlawsChange((flaws) => flawEvents.push(flaws));
+  ctl.onFeatures((_f, sig, flaws) => {
+    // Analog console uses evaluateFlaws(signals) / flaws from onFeatures
+    assert.deepEqual(flaws, evaluateFlaws(sig));
+    latestConsoleFlaws = flaws;
+  });
+
+  // Case 1: Values that used to trigger the conflicting raw-features cutoffs in analog-console.js
+  // (lowMidRatioDb = -1.9 > -2, correlationLow = 0.20 < 0.25, crest = 4.2 < 4.5),
+  // yet stay BELOW Signals thresholds (mud = 0.342 <= 0.35, phase = 0.189 <= 0.35, strain = 0.294 <= 0.42).
+  // Both heal chips AND console badges must stay OFF.
+  const subThresholdFeatures = {
+    rms: 0.08,
+    peak: 0.2,
+    sub: 0.05,
+    bass: 0.05,
+    lowMidRatioDb: -1.9,
+    correlationLow: 0.20,
+    crest: 4.2,
+  };
+  const subSig = computeSignals(subThresholdFeatures, ctl.getPatch(), 1, null);
+  assert.ok(subSig.mud > 0 && subSig.mud <= 0.35);
+  assert.ok(subSig.phase > 0 && subSig.phase <= 0.35);
+  assert.ok(subSig.strain > 0 && subSig.strain <= 0.42);
+
+  ctl.receiveFeatures(subThresholdFeatures, 1.0);
+  assert.equal(ctl.getFlaws().chips.length, 0);
+  assert.equal(latestConsoleFlaws.mud, false);
+  assert.equal(latestConsoleFlaws.phase, false);
+  assert.equal(latestConsoleFlaws.strain, false);
+
+  // Case 2: Crossing Signals thresholds (mud > 0.35, phase > 0.35, strain > 0.42) turns ON both chips & badges
+  const flawFeatures = {
+    rms: 0.12,
+    peak: 0.35,
+    sub: 0.08,
+    bass: 0.08,
+    lowMidRatioDb: 1.5,    // mud = (1.5 + 6) / 12 = 0.625 > 0.35
+    correlationLow: -0.25, // phase = (0.38 + 0.25) / 0.95 = 0.663 > 0.35
+    crest: 3.0,            // strain = (5.2 - 3.0) / 3.4 = 0.647 > 0.42
+  };
+  ctl.receiveFeatures(flawFeatures, 2.0);
+  assert.deepEqual(
+    ctl.getFlaws().chips.map((c) => c.key),
+    ['mud', 'phase', 'strain'],
+  );
+  assert.equal(latestConsoleFlaws.mud, true);
+  assert.equal(latestConsoleFlaws.phase, true);
+  assert.equal(latestConsoleFlaws.strain, true);
+  assert.deepEqual(flawEvents.at(-1).chips.map((c) => c.cmd), [
+    'cleaner low end',
+    'heartbeat centred',
+    'warmer, less compression',
+  ]);
+
+  // Clicking a heal chip runs its move through the session as 1 undo step
+  const histBefore = ctl.session.history.length;
+  await ctl.submitSentence(ctl.getFlaws().chips[0].cmd, { skipAudition: true });
+  assert.equal(ctl.session.history.length, histBefore + 1);
+  assert.equal(ctl.getPatch().sub.shape, 'sine');
+});
+
+test('console knob drags, presets, and structural Rack & Matrix Row ops validate, remap slot targets, and undo/redo cleanly', async () => {
+  const env = createFakeHost();
+  const ctl = makeController(env);
+  await ctl.restore();
+
+  // Shared norm helpers imported by analog-console.js round ints and clamp logs safely
+  const uniDef = lookup(schema, 'oscA.unison.count', ctl.getPatch()).def;
+  assert.equal(fromConsoleNorm(uniDef, 0.33), Math.round(1 + 0.33 * 15));
+  const cutDef = lookup(schema, 'filter1.cutoff', ctl.getPatch()).def;
+  assert.ok(Math.abs(fromConsoleNorm(cutDef, toConsoleNorm(cutDef, 2000)) - 2000) < 1e-6);
+
+  // 1. Continuous console knob drag: multiple history:false frames + commitParam = 1 undo step
+  const beforeKnob = ctl.snapshotPatch();
+  const hist0 = ctl.session.history.length;
+  ctl.editParam('oscA.wtPos', 0.25, { history: false });
+  ctl.editParam('oscA.wtPos', 0.55, { history: false });
+  ctl.flushPreview(18);
+  ctl.editParam('oscA.wtPos', 0.8, { history: false });
+  assert.equal(ctl.session.history.length, hist0);
+  ctl.commitParam('oscA.wtPos', 0.8, { beforeSnapshot: beforeKnob });
+  assert.equal(ctl.getPatch().oscA.wtPos, 0.8);
+  assert.equal(ctl.session.history.length, hist0 + 1);
+
+  // Clicking a knob without moving it adds 0 undo steps
+  const snapUnchanged = ctl.snapshotPatch();
+  ctl.commitParam('oscA.wtPos', 0.8, { beforeSnapshot: snapUnchanged });
+  assert.equal(ctl.session.history.length, hist0 + 1);
+
+  // 2. Multi-op Analog profile preset commits atomically as 1 undo step
+  const rPreset = ctl.applyOps(
+    [
+      { op: 'set', target: 'analog.drift', value: 0.42 },
+      { op: 'set', target: 'analog.warmth', value: 0.62 },
+      { op: 'set', target: 'analog.envCurve', value: 0.85 },
+    ],
+    { label: 'Analog profile: Vintage 70s', echoText: 'Analog profile: Vintage 70s' },
+  );
+  assert.equal(rPreset.kind, 'applied');
+  assert.equal(ctl.getPatch().analog.drift, 0.42);
+  assert.equal(ctl.getPatch().analog.warmth, 0.62);
+  assert.equal(ctl.getPatch().analog.envCurve, 0.85);
+  assert.equal(ctl.session.history.length, hist0 + 2);
+
+  // 3. Rack structural ops: insert splitter + band children on bus1, modulate Rack slot target, reorder, remove splitter
+  const rSplit = ctl.applyOps([{ op: 'insert', module: 'splitter_lmh', bus: 'bus1' }]);
+  assert.equal(rSplit.accepted[0].structural.insert.index, 0);
+
+  const rBandLow = ctl.applyOps([{ op: 'insert', module: 'distortion', bus: 'bus1', band: 1, splitterIndex: 0 }]);
+  const rBandHigh = ctl.applyOps([{ op: 'insert', module: 'chorus', bus: 'bus1', band: 3, splitterIndex: 0 }]);
+  assert.equal(rBandLow.accepted[0].structural.insert.index, 1);
+  assert.equal(rBandHigh.accepted[0].structural.insert.index, 2);
+  assert.equal(ctl.getPatch().fx.bus1[1].band, 1);
+  assert.equal(ctl.getPatch().fx.bus1[2].band, 3);
+
+  // Active Rack slot targets appear in controller.modTargets() for the Matrix UI
+  const targets = ctl.modTargets();
+  assert.ok(targets.some((t) => t.id === 'fx.bus1[1].drive'));
+  assert.ok(targets.some((t) => t.id === 'fx.bus1[2].mix'));
+
+  // Per-voice source into shared Rack slot is refused by both canModulate and applyOps
+  assert.match(ctl.canModulate('env2', 'none', 'fx.bus1[2].mix') ?? '', /works per note/);
+  const rBadMod = ctl.applyOps([{ op: 'modulate', source: 'env2', target: 'fx.bus1[2].mix', amount: 0.4 }]);
+  assert.equal(rBadMod.accepted.length, 0);
+  assert.equal(rBadMod.rejected.length, 1);
+
+  // Global LFO source into Rack slot target succeeds and encodes into engineRack
+  env.calls.edits.length = 0;
+  const rGoodMod = ctl.applyOps([
+    { op: 'modulate', source: 'lfo2', target: 'fx.bus1[2].mix', amount: 0.45, minAmount: 0.05, unbypass: true },
+  ]);
+  assert.equal(rGoodMod.accepted.length, 1);
+  assert.ok(env.calls.edits.at(-1).rack !== null);
+
+  // Moving slot 2 -> slot 1 on bus1 automatically remaps the matrix row target from fx.bus1[2].mix to fx.bus1[1].mix
+  const rMove = ctl.applyOps([{ op: 'moveSlot', bus: 'bus1', from: 2, to: 1 }]);
+  assert.equal(rMove.accepted.length, 1);
+  assert.equal(ctl.getPatch().fx.bus1[1].type, 'chorus');
+  const chorusRowIdx = ctl.getPatch().matrix.findIndex((r) => r.source === 'lfo2');
+  assert.equal(ctl.getPatch().matrix[chorusRowIdx].target, 'fx.bus1[1].mix');
+
+  // Matrix row updateRow (curve, aux, bypass) and modBadge drag commit
+  const rUpd = ctl.applyOps([{ op: 'updateRow', index: chorusRowIdx, curve: 0.3, aux: 'macro1', bypass: 1 }]);
+  assert.equal(rUpd.accepted.length, 1);
+  assert.equal(ctl.getPatch().matrix[chorusRowIdx].curve, 0.3);
+  assert.equal(ctl.getPatch().matrix[chorusRowIdx].aux, 'macro1');
+  assert.equal(ctl.getPatch().matrix[chorusRowIdx].bypass, 1);
+
+  // Removing the splitter at bus1[0] clears orphan band tags on remaining children and remaps chorus row to fx.bus1[0].mix
+  const rRemSplit = ctl.applyOps([{ op: 'remove', bus: 'bus1', index: 0 }]);
+  assert.equal(rRemSplit.accepted.length, 1);
+  assert.equal(ctl.getPatch().fx.bus1[0].type, 'chorus');
+  assert.equal(ctl.getPatch().fx.bus1[0].band ?? 0, 0);
+  assert.equal(ctl.getPatch().fx.bus1[1].band ?? 0, 0);
+  assert.equal(ctl.getPatch().matrix[chorusRowIdx].target, 'fx.bus1[0].mix');
+
+  // Undo & redo walk cleanly backward and forward through structural Rack/Matrix edits
+  await ctl.undo({ skipAudition: true });
+  assert.equal(ctl.getPatch().fx.bus1[0].type, 'splitter_lmh');
+  assert.equal(ctl.getPatch().fx.bus1[1].band, 3);
+  assert.equal(ctl.getPatch().matrix[chorusRowIdx].target, 'fx.bus1[1].mix');
+
+  await ctl.redo({ skipAudition: true });
+  assert.equal(ctl.getPatch().fx.bus1[0].type, 'chorus');
+  assert.equal(ctl.getPatch().matrix[chorusRowIdx].target, 'fx.bus1[0].mix');
+
+  // Removing the row via removeRow cleans up the matrix entry and undoes cleanly
+  const rowsBeforeRemove = ctl.getPatch().matrix.length;
+  ctl.applyOps([{ op: 'removeRow', index: chorusRowIdx }]);
+  assert.equal(ctl.getPatch().matrix.length, rowsBeforeRemove - 1);
+  await ctl.undo({ skipAudition: true });
+  assert.equal(ctl.getPatch().matrix.length, rowsBeforeRemove);
+
+  // macroNamesFromPatch falls back to "Macro N" when blank
+  assert.equal(macroNamesFromPatch({ macro1: { name: '   ' } })[0], 'Macro 1');
+});
+
+function installMinimalDom() {
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const prevRaf = globalThis.requestAnimationFrame;
+  const prevCaf = globalThis.cancelAnimationFrame;
+
+  const ctx2d = new Proxy(
+    {},
+    {
+      get(_t, prop) {
+        if (prop === 'measureText') return () => ({ width: 10 });
+        return () => {};
+      },
+      set() {
+        return true;
+      },
+    },
+  );
+
+  function makeClassList(el) {
+    const getSet = () => new Set((el.className || '').split(/\s+/).filter(Boolean));
+    const sync = (s) => { el.className = [...s].join(' '); };
+    return {
+      add(...names) { const s = getSet(); names.forEach((n) => n && s.add(n)); sync(s); },
+      remove(...names) { const s = getSet(); names.forEach((n) => s.delete(n)); sync(s); },
+      toggle(name, force) {
+        const s = getSet();
+        const on = force === undefined ? !s.has(name) : !!force;
+        if (on) s.add(name); else s.delete(name);
+        sync(s);
+        return on;
+      },
+      contains(name) { return getSet().has(name); },
+    };
+  }
+
+  function matchesSimple(el, sel) {
+    if (!el || !el.tagName) return false;
+    if (sel.startsWith('#')) return el.id === sel.slice(1);
+    if (sel.startsWith('[data-fx-idx="')) {
+      const want = sel.slice('[data-fx-idx="'.length, -2);
+      return el.getAttribute('data-fx-idx') === want;
+    }
+    const parts = sel.split('.').filter(Boolean);
+    let idx = 0;
+    if (!sel.startsWith('.')) {
+      if (el.tagName.toLowerCase() !== parts[0].toLowerCase()) return false;
+      idx = 1;
+    }
+    for (let i = idx; i < parts.length; i++) {
+      if (!el.classList.contains(parts[i])) return false;
+    }
+    return true;
+  }
+
+  function walkAll(root, pred, out = []) {
+    for (const ch of root.children || []) {
+      if (pred(ch)) out.push(ch);
+      walkAll(ch, pred, out);
+    }
+    return out;
+  }
+
+  function createEl(tag) {
+    let inner = '';
+    const attrs = new Map();
+    const listeners = new Map();
+    const el = {
+      tagName: String(tag).toUpperCase(),
+      id: '',
+      className: '',
+      style: {},
+      dataset: {},
+      children: [],
+      parentElement: null,
+      value: '',
+      type: '',
+      title: '',
+      disabled: false,
+      width: 200,
+      height: 60,
+      clientWidth: 200,
+      clientHeight: 60,
+      textContent: '',
+      get innerHTML() { return inner; },
+      set innerHTML(v) {
+        inner = String(v);
+        if (v === '') el.children = [];
+      },
+      setAttribute(k, v) { attrs.set(k, String(v)); },
+      getAttribute(k) { return attrs.get(k) ?? null; },
+      appendChild(child) {
+        if (child && typeof child === 'object') {
+          child.parentElement = el;
+          el.children.push(child);
+        }
+        return child;
+      },
+      addEventListener(type, fn) {
+        if (!listeners.has(type)) listeners.set(type, []);
+        listeners.get(type).push(fn);
+      },
+      dispatch(type, props = {}) {
+        const ev = {
+          type,
+          button: 0,
+          pointerId: 1,
+          clientX: 50,
+          clientY: 50,
+          target: el,
+          preventDefault() {},
+          stopPropagation() {},
+          ...props,
+        };
+        for (const fn of listeners.get(type) || []) fn(ev);
+      },
+      setPointerCapture() {},
+      scrollIntoView() {},
+      getBoundingClientRect() {
+        return { left: 0, top: 0, right: 200, bottom: 80, width: 200, height: 80 };
+      },
+      getContext() { return ctx2d; },
+      querySelector(sel) { return walkAll(el, (n) => matchesSimple(n, sel))[0] || null; },
+      querySelectorAll(sel) { return walkAll(el, (n) => matchesSimple(n, sel)); },
+      closest(sel) {
+        let cur = el;
+        while (cur) {
+          if (matchesSimple(cur, sel)) return cur;
+          cur = cur.parentElement;
+        }
+        return null;
+      },
+    };
+    el.classList = makeClassList(el);
+    return el;
+  }
+
+  const body = createEl('body');
+  const winListeners = new Map();
+  globalThis.document = {
+    body,
+    createElement: (t) => createEl(t),
+    createElementNS: (_ns, t) => createEl(t),
+    createTextNode: (txt) => ({ nodeType: 3, textContent: String(txt), children: [] }),
+    elementFromPoint: () => null,
+    querySelectorAll: (sel) => body.querySelectorAll(sel),
+  };
+  globalThis.window = {
+    innerWidth: 1120,
+    innerHeight: 700,
+    devicePixelRatio: 1,
+    addEventListener(type, fn) {
+      if (!winListeners.has(type)) winListeners.set(type, []);
+      winListeners.get(type).push(fn);
+    },
+  };
+  let rafId = 0;
+  globalThis.requestAnimationFrame = () => ++rafId;
+  globalThis.cancelAnimationFrame = () => {};
+
+  return {
+    body,
+    walkAll,
+    restore() {
+      globalThis.document = prevDoc;
+      globalThis.window = prevWin;
+      globalThis.requestAnimationFrame = prevRaf;
+      globalThis.cancelAnimationFrame = prevCaf;
+    },
+  };
+}
+
+test('mountAnalogConsole wires FX rack UI, Matrix Row UI (with Rack slot targets), presets, modBadge drag, and Signals flaw badges', async () => {
+  const dom = installMinimalDom();
+  try {
+    const env = createFakeHost();
+    const ctl = makeController(env);
+    await ctl.restore();
+
+    const ui = mountAnalogConsole(ctl);
+    ui.setViewMode('console');
+    assert.equal(ui.isConsoleActive(), true);
+
+    // 1. Switch to FX tab, add a Delay via the "+ Add FX Module..." dropdown, reorder, and remove
+    const tabBtns = dom.walkAll(dom.body, (n) => n.classList?.contains('ac-tab-btn'));
+    const fxTabBtn = tabBtns.find((b) => b.textContent === 'FX');
+    const matrixTabBtn = tabBtns.find((b) => b.textContent === 'MATRIX');
+    const globalTabBtn = tabBtns.find((b) => b.textContent === 'GLOBAL');
+
+    fxTabBtn.dispatch('click');
+    const fxPane = dom.walkAll(dom.body, (n) => n.id === 'ac-pane-fx')[0];
+    const addFxSel = dom.walkAll(fxPane, (n) => n.tagName === 'SELECT')[0];
+    const mainCountBefore = ctl.getPatch().fx.main.length;
+    addFxSel.value = 'delay';
+    addFxSel.dispatch('change');
+    assert.equal(ctl.getPatch().fx.main.length, mainCountBefore + 1);
+    assert.equal(ctl.getPatch().fx.main.at(-1).type, 'delay');
+
+    // Click Move Up ('^') on the newly added Delay slot in the FX sidebar
+    const chainItems = dom.walkAll(fxPane, (n) => n.classList?.contains('ac-fx-chain-item'));
+    const moveUpBtn = dom.walkAll(chainItems.at(-1), (n) => n.tagName === 'BUTTON' && n.textContent === '^')[0];
+    moveUpBtn.dispatch('click');
+    assert.equal(ctl.getPatch().fx.main.at(-2).type, 'delay');
+
+    // 2. Switch to MATRIX tab: verify active Rack slot targets (including new delay) appear in Destination <select>
+    matrixTabBtn.dispatch('click');
+    const matrixPane = dom.walkAll(dom.body, (n) => n.id === 'ac-pane-matrix')[0];
+    const addRowBtn = dom.walkAll(matrixPane, (n) => n.tagName === 'BUTTON' && n.textContent === '+ Add Mod Row')[0];
+    const rowsBefore = ctl.getPatch().matrix.length;
+    addRowBtn.dispatch('click');
+    assert.equal(ctl.getPatch().matrix.length, rowsBefore + 1);
+
+    const trList = dom.walkAll(matrixPane, (n) => n.tagName === 'TR');
+    const lastRowSelects = dom.walkAll(trList.at(-1), (n) => n.tagName === 'SELECT');
+    const destSelect = lastRowSelects[1];
+    const destValues = destSelect.children.map((o) => o.value);
+    assert.ok(
+      destValues.some((v) => /^fx\.main\[\d+\]\.mix$/.test(v)),
+      'Matrix Destination dropdown offers active Rack slot targets',
+    );
+    const delayMixTarget = destValues.find((v) => v === `fx.main[${mainCountBefore - 1}].mix`);
+    assert.ok(delayMixTarget);
+    destSelect.value = delayMixTarget;
+    destSelect.dispatch('change');
+    assert.equal(ctl.getPatch().matrix.at(-1).target, delayMixTarget);
+
+    // 3. Drag modBadge on a modulated knob and verify 1 undo step
+    const modBadges = dom.walkAll(dom.body, (n) => n.classList?.contains('ac-mod-badge') && n.classList.contains('show'));
+    assert.ok(modBadges.length > 0, 'modulated knobs render visible mod badges');
+    const histBeforeBadge = ctl.session.history.length;
+    modBadges[0].dispatch('pointerdown', { pointerId: 9, clientY: 100 });
+    modBadges[0].dispatch('pointermove', { pointerId: 9, clientY: 45 });
+    modBadges[0].dispatch('pointerup', { pointerId: 9, clientY: 45 });
+    assert.equal(ctl.session.history.length, histBeforeBadge + 1);
+
+    // 4. Switch to GLOBAL tab: test preset button & Signals-driven Flaw warning badges
+    globalTabBtn.dispatch('click');
+    const globalPane = dom.walkAll(dom.body, (n) => n.id === 'ac-pane-global')[0];
+    const vintageBtn = dom.walkAll(globalPane, (n) => n.tagName === 'BUTTON' && n.textContent === 'Vintage 70s')[0];
+    vintageBtn.dispatch('click');
+    assert.equal(ctl.getPatch().analog.warmth, 0.62);
+
+    const diagBoxes = dom.walkAll(globalPane, (n) => n.classList?.contains('ac-diag-box'));
+    assert.equal(diagBoxes.length, 6);
+    const [mudBox, phaseBox, crestBox] = diagBoxes;
+
+    // Advance performance.now()-based throttle by waiting 45 ms wall-clock once so telemetry runs
+    await new Promise((r) => setTimeout(r, 45));
+    ctl.receiveFeatures({
+      rms: 0.08, peak: 0.2, sub: 0.05, bass: 0.05,
+      lowMidRatioDb: -1.9, correlationLow: 0.20, crest: 4.2,
+    });
+    assert.equal(mudBox.classList.contains('warn'), false);
+    assert.equal(phaseBox.classList.contains('warn'), false);
+    assert.equal(crestBox.classList.contains('warn'), false);
+
+    await new Promise((r) => setTimeout(r, 45));
+    ctl.receiveFeatures({
+      rms: 0.12, peak: 0.35, sub: 0.08, bass: 0.08,
+      lowMidRatioDb: 2.0, correlationLow: -0.3, crest: 2.8,
+    });
+    assert.equal(mudBox.classList.contains('warn'), true);
+    assert.equal(phaseBox.classList.contains('warn'), true);
+    assert.equal(crestBox.classList.contains('warn'), true);
+  } finally {
+    dom.restore();
+  }
+});
+

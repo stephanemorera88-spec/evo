@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>EVO Creature Lab</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #090b10;
+      color: #dbe4f0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 12px;
+      overflow: hidden;
+    }
+    .app {
+      display: grid;
+      grid-template-rows: auto 1fr;
+      height: 100vh;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 14px;
+      background: #10141d;
+      border-bottom: 1px solid #202838;
+    }
+    .toolbar label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: #9db0c9;
+    }
+    select, button, input[type="text"] {
+      background: #171d2a;
+      color: #e6eef8;
+      border: 1px solid #2b364d;
+      border-radius: 6px;
+      padding: 5px 9px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    button:hover, select:hover { border-color: #5b78a8; }
+    #scrubSlider {
+      flex: 1;
+      min-width: 160px;
+      accent-color: #6ab4ff;
+      cursor: pointer;
+    }
+    .readout {
+      font-variant-numeric: tabular-nums;
+      color: #9fb4cf;
+      min-width: 130px;
+    }
+    .status {
+      color: #ffb870;
+      font-size: 11px;
+    }
+    .workspace {
+      display: grid;
+      grid-template-columns: 1fr 340px;
+      min-height: 0;
+    }
+    #stageWrap {
+      position: relative;
+      background: #000000;
+      min-width: 0;
+      min-height: 0;
+    }
+    #stageWrap canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    #zoneBadge {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      padding: 4px 8px;
+      border-radius: 4px;
+      background: rgba(16, 20, 29, 0.8);
+      border: 1px solid #2b364d;
+      color: #b7cae4;
+      pointer-events: none;
+      font-variant-numeric: tabular-nums;
+    }
+    .panel {
+      overflow-y: auto;
+      padding: 10px 12px;
+      background: #0d1118;
+      border-left: 1px solid #202838;
+    }
+    .meta-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+    .meta-cell {
+      background: #141a25;
+      border: 1px solid #1f2838;
+      border-radius: 4px;
+      padding: 4px 6px;
+      font-variant-numeric: tabular-nums;
+    }
+    .meta-cell span { display: block; font-size: 10px; color: #7f93ad; }
+    table.sig-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-variant-numeric: tabular-nums;
+    }
+    table.sig-table td {
+      padding: 2px 4px;
+      vertical-align: middle;
+    }
+    td.sig-name {
+      width: 86px;
+      color: #9fb2cc;
+      font-size: 11px;
+      white-space: nowrap;
+    }
+    td.sig-name.lead {
+      color: #ffd080;
+      font-weight: 600;
+    }
+    td.sig-bar { width: auto; }
+    .bar-track {
+      position: relative;
+      height: 8px;
+      background: #182030;
+      border-radius: 3px;
+      overflow: hidden;
+    }
+    .bar-fill {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      width: 0%;
+      background: #5aa9ff;
+    }
+    .bar-fill.flaw { background: #f08c4b; }
+    .bar-mid {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 50%;
+      width: 1px;
+      background: #33425e;
+    }
+    td.sig-val {
+      width: 48px;
+      text-align: right;
+      color: #c8d6ea;
+      font-size: 11px;
+    }
+    .section-head td {
+      padding-top: 8px;
+      padding-bottom: 3px;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #6f84a3;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="toolbar">
+      <label>Creature
+        <select id="creaturePicker"></select>
+      </label>
+      <label>Track
+        <select id="trackPicker"></select>
+      </label>
+      <button type="button" id="loadFilesBtn" title="Load a .jsonl track and optional .patch.json from disk">Open Track File</button>
+      <input type="file" id="filePicker" accept=".jsonl,.json" multiple hidden />
+      <button type="button" id="playPauseBtn">Pause</button>
+      <input type="range" id="scrubSlider" min="0" max="1" step="1" value="0" aria-label="Scrub frame" />
+      <span class="readout" id="timeReadout">0.00 s / 0.00 s</span>
+      <span class="status" id="statusLine"></span>
+    </div>
+
+    <div class="workspace">
+      <div id="stageWrap">
+        <canvas id="labCanvas"></canvas>
+        <div id="zoneBadge">zone: -</div>
+      </div>
+      <aside class="panel" aria-label="Live signals">
+        <div class="meta-row">
+          <div class="meta-cell"><span>time / dt</span><strong id="metaTime">0.00 / 0.000</strong></div>
+          <div class="meta-cell"><span>notes / lead</span><strong id="metaNotes">0 / -1</strong></div>
+          <div class="meta-cell"><span>tempo</span><strong id="metaTempo">120 BPM</strong></div>
+        </div>
+        <table class="sig-table" id="sigTable"></table>
+      </aside>
+    </div>
+  </div>
+
+  <script type="module">
+    import CREATURES from "./list.mjs";
+    import { TRACKS } from "./tracks/tracks.mjs";
+    import { createCreatureHost } from "../web/creature-host.mjs";
+    import { parseTrack, createTrackPlayer, FRAME_RATE } from "../web/tracks.mjs";
+
+    const SCALAR_ROWS = [
+      ["awake", false], ["level", false], ["peak", false], ["brightness", false], ["width", false],
+      ["drive", false], ["cutoff", false], ["resonance", false], ["warp", false], ["space", false], ["squeeze", false],
+      ["edge", false], ["formant", false], ["spread", false], ["pointerX", false], ["pointerY", false],
+      ["mud", true], ["phase", true], ["strain", true],
+    ];
+    const BAND_NAMES = ["sub", "bass", "lowMid", "mid", "presence", "air"];
+
+    const creaturePicker = document.getElementById("creaturePicker");
+    const trackPicker = document.getElementById("trackPicker");
+    const loadFilesBtn = document.getElementById("loadFilesBtn");
+    const filePicker = document.getElementById("filePicker");
+    const playPauseBtn = document.getElementById("playPauseBtn");
+    const scrubSlider = document.getElementById("scrubSlider");
+    const timeReadout = document.getElementById("timeReadout");
+    const statusLine = document.getElementById("statusLine");
+    const stageWrap = document.getElementById("stageWrap");
+    const zoneBadge = document.getElementById("zoneBadge");
+    const sigTable = document.getElementById("sigTable");
+    const metaTime = document.getElementById("metaTime");
+    const metaNotes = document.getElementById("metaNotes");
+    const metaTempo = document.getElementById("metaTempo");
+
+    const factories = {};
+    for (const name of CREATURES) {
+      try {
+        factories[name] = (await import(`./${name}/creature.js`)).default;
+      } catch (e) {
+        statusLine.textContent = `creature ${name} did not load: ${e.message}`;
+      }
+    }
+    for (const name of Object.keys(factories)) creaturePicker.add(new Option(name, name));
+    for (const t of TRACKS) trackPicker.add(new Option(t.title, t.name));
+
+    let canvas = document.getElementById("labCanvas");
+    let player = null;
+    let frameIdx = 0;
+    let playing = true;
+    let lastRafMs = null;
+    let accumSec = 0;
+    const pointer = { x: -1, y: -1 };
+
+    const barCells = {};
+
+    function addSection(title) {
+      const tr = document.createElement("tr");
+      tr.className = "section-head";
+      const td = document.createElement("td");
+      td.colSpan = 3;
+      td.textContent = title;
+      tr.appendChild(td);
+      sigTable.appendChild(tr);
+    }
+
+    function addRow(id, label, opts) {
+      const tr = document.createElement("tr");
+      const nameTd = document.createElement("td");
+      nameTd.className = "sig-name";
+      nameTd.textContent = label;
+      const barTd = document.createElement("td");
+      barTd.className = "sig-bar";
+      const track = document.createElement("div");
+      track.className = "bar-track";
+      if (opts && opts.bipolar) {
+        const mid = document.createElement("div");
+        mid.className = "bar-mid";
+        track.appendChild(mid);
+      }
+      const fill = document.createElement("div");
+      fill.className = "bar-fill" + (opts && opts.flaw ? " flaw" : "");
+      track.appendChild(fill);
+      barTd.appendChild(track);
+      const valTd = document.createElement("td");
+      valTd.className = "sig-val";
+      valTd.textContent = "0.00";
+      tr.appendChild(nameTd);
+      tr.appendChild(barTd);
+      tr.appendChild(valTd);
+      sigTable.appendChild(tr);
+      barCells[id] = { nameTd, fill, valTd, bipolar: !!(opts && opts.bipolar) };
+    }
+
+    addSection("Scalars and flaws");
+    for (const [k, isFlaw] of SCALAR_ROWS) addRow(k, k, { flaw: isFlaw });
+    addSection("Bands (sub to air)");
+    for (let i = 0; i < 6; i++) addRow("band_" + i, BAND_NAMES[i]);
+    addSection("Envelopes");
+    for (let i = 0; i < 4; i++) addRow("env_" + i, "env[" + i + "]");
+    addSection("LFO output (-1 to 1)");
+    for (let i = 0; i < 10; i++) addRow("lfo_" + i, "lfo[" + i + "]", { bipolar: true });
+    addSection("LFO phase");
+    for (let i = 0; i < 10; i++) addRow("lfoPh_" + i, "phase[" + i + "]");
+
+    function setBar(id, val) {
+      const c = barCells[id];
+      if (!c) return;
+      if (c.bipolar) {
+        const left = val < 0 ? 50 + val * 50 : 50;
+        const width = Math.abs(val) * 50;
+        c.fill.style.left = left.toFixed(1) + "%";
+        c.fill.style.width = width.toFixed(1) + "%";
+        c.valTd.textContent = (val >= 0 ? "+" : "") + val.toFixed(2);
+      } else {
+        c.fill.style.left = "0%";
+        c.fill.style.width = Math.max(0, Math.min(100, val * 100)).toFixed(1) + "%";
+        c.valTd.textContent = val.toFixed(2);
+      }
+    }
+
+    function updateBars(sig) {
+      metaTime.textContent = sig.time.toFixed(2) + " / " + sig.dt.toFixed(3);
+      metaNotes.textContent = sig.notes + " / " + sig.lfoLead;
+      metaTempo.textContent = Math.round(sig.tempo) + " BPM";
+      for (const [k] of SCALAR_ROWS) setBar(k, sig[k]);
+      for (let i = 0; i < 6; i++) setBar("band_" + i, sig.bands[i]);
+      for (let i = 0; i < 4; i++) setBar("env_" + i, sig.env[i]);
+      for (let i = 0; i < 10; i++) {
+        setBar("lfo_" + i, sig.lfo[i]);
+        setBar("lfoPh_" + i, sig.lfoPhase[i]);
+        barCells["lfo_" + i].nameTd.classList.toggle("lead", sig.lfoLead === i);
+      }
+    }
+
+    function sizeCanvas(cv) {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const r = stageWrap.getBoundingClientRect();
+      cv.width = Math.max(1, Math.floor(r.width * dpr));
+      cv.height = Math.max(1, Math.floor(r.height * dpr));
+    }
+
+    function freshCanvas() {
+      const fresh = document.createElement("canvas");
+      fresh.id = "labCanvas";
+      sizeCanvas(fresh);
+      canvas.replaceWith(fresh);
+      canvas = fresh;
+      canvas.addEventListener("pointermove", (e) => {
+        const r = canvas.getBoundingClientRect();
+        pointer.x = (e.clientX - r.left) / Math.max(1, r.width);
+        pointer.y = (e.clientY - r.top) / Math.max(1, r.height);
+        if (player) player.input(frameIdx);
+        const z = host.zoneAt(pointer.x, pointer.y);
+        zoneBadge.textContent = "zone: " + (z === null ? "null" : z);
+      });
+      canvas.addEventListener("pointerleave", () => {
+        pointer.x = -1;
+        pointer.y = -1;
+      });
+      return fresh;
+    }
+
+    const host = createCreatureHost({
+      factories,
+      fallback: "example",
+      freshCanvas,
+      onFailure(name, err) {
+        statusLine.textContent = `${name} threw: ${err && err.message ? err.message : String(err)}; showing example`;
+        creaturePicker.value = "example";
+      },
+    });
+
+    window.addEventListener("resize", () => {
+      if (canvas) sizeCanvas(canvas);
+    });
+
+    function useTrack(features, patch) {
+      player = createTrackPlayer(features, patch);
+      frameIdx = 0;
+      scrubSlider.max = String(Math.max(0, features.length - 1));
+      scrubSlider.value = "0";
+      renderCurrentFrame();
+    }
+
+    async function loadNamedTrack(id) {
+      statusLine.textContent = "";
+      try {
+        const [jsonlRes, patchRes] = await Promise.all([
+          fetch(`./tracks/${id}.jsonl`),
+          fetch(`./tracks/${id}.patch.json`),
+        ]);
+        if (!jsonlRes.ok || !patchRes.ok) throw new Error(`HTTP ${jsonlRes.status} and ${patchRes.status}`);
+        useTrack(parseTrack(await jsonlRes.text()), await patchRes.json());
+      } catch (e) {
+        player = null;
+        statusLine.textContent = `Could not load track ${id} (${e.message}). Serve the repository root with python3 -m http.server, or use Open Track File.`;
+      }
+    }
+
+    function renderCurrentFrame() {
+      if (!player || !player.length) return;
+      const sig = player.step(frameIdx, pointer);
+      const totalSec = (player.length - 1) / FRAME_RATE;
+      timeReadout.textContent = `${sig.time.toFixed(2)} s / ${totalSec.toFixed(2)} s`;
+      scrubSlider.value = String(frameIdx);
+      updateBars(sig);
+      host.draw(sig);
+    }
+
+    creaturePicker.addEventListener("change", () => {
+      host.choose(creaturePicker.value);
+      renderCurrentFrame();
+    });
+
+    trackPicker.addEventListener("change", () => {
+      loadNamedTrack(trackPicker.value);
+    });
+
+    loadFilesBtn.addEventListener("click", () => filePicker.click());
+    filePicker.addEventListener("change", async () => {
+      const files = [...(filePicker.files || [])];
+      const jsonlFile = files.find((f) => f.name.endsWith(".jsonl"));
+      const patchFile = files.find((f) => f.name.endsWith(".json"));
+      if (!jsonlFile) return;
+      const patch = patchFile ? JSON.parse(await patchFile.text()) : {};
+      useTrack(parseTrack(await jsonlFile.text()), patch);
+      statusLine.textContent = "Loaded " + jsonlFile.name;
+    });
+
+    playPauseBtn.addEventListener("click", () => {
+      playing = !playing;
+      playPauseBtn.textContent = playing ? "Pause" : "Play";
+      lastRafMs = null;
+    });
+
+    scrubSlider.addEventListener("input", () => {
+      if (!player) return;
+      frameIdx = Math.max(0, Math.min(player.length - 1, Number(scrubSlider.value) || 0));
+      renderCurrentFrame();
+    });
+
+    function tick(nowMs) {
+      if (playing && player && player.length > 0) {
+        if (lastRafMs !== null) {
+          accumSec += Math.min(0.1, (nowMs - lastRafMs) * 0.001);
+          const step = 1 / FRAME_RATE;
+          if (accumSec >= step) {
+            const adv = Math.floor(accumSec / step);
+            accumSec -= adv * step;
+            frameIdx = (frameIdx + adv) % player.length;
+            renderCurrentFrame();
+          }
+        }
+        lastRafMs = nowMs;
+      }
+      requestAnimationFrame(tick);
+    }
+
+    host.choose(creaturePicker.value);
+    await loadNamedTrack(trackPicker.value);
+    requestAnimationFrame(tick);
+  </script>
+</body>
+</html>

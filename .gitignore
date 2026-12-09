@@ -1,0 +1,11 @@
+build/
+vendor/JUCE/
+blender/renders/
+__pycache__/
+*.pyc
+.DS_Store
+*.log
+lab/
+node_modules/
+.venv/
+

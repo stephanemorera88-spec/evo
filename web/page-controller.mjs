@@ -1,0 +1,1087 @@
+// Page Controller: owns Session lifecycle, saved-session restore, Engine Codec dispatch,
+// Sculpting gesture state and validated Operation generation, unified Flaw evaluation from
+// Signals, activity/wake tracking, audition notes, and Macro name sync behind an injected
+// host bridge adapter. Pure ES module with zero DOM dependencies.
+
+import {
+  createSession,
+  sayAsync,
+  applyDirect,
+  applyConsoleEdit,
+  undo as sessionUndo,
+  redo as sessionRedo,
+  syncHostParams,
+  exportSession,
+  importSession,
+  migrateSavedJson,
+} from '../lang/session.mjs';
+import {
+  findSlot,
+  lookup,
+  getPath,
+  toNorm,
+  fromNorm,
+  builtChoices,
+  perVoiceMismatch,
+  modTargets,
+} from '../lang/validate.mjs';
+import { createEngineCodec } from '../lang/engine-codec.mjs';
+import { initFreshPatch } from '../lang/fresh.mjs';
+import { computeSignals, createActivity, hasSound } from './signals.mjs';
+import { screenZoneAt } from './zones.mjs';
+
+const clamp = (x, lo, hi) => (x < lo ? lo : x > hi ? hi : x);
+const clamp01 = (x) => clamp(x, 0, 1);
+const round2 = (x) => Math.round(x * 100) / 100;
+
+export const SCULPT_THRESHOLD_PX = 8;
+
+// Single Flaw thresholds from CREATURE-TRAITS.md, shared by the Creature heal chips and
+// the Analog Console telemetry badges.
+export const FLAW_THRESHOLDS = Object.freeze({
+  mud: 0.35,
+  phase: 0.35,
+  strain: 0.42,
+});
+
+export const FLAW_DEFINITIONS = Object.freeze([
+  Object.freeze({
+    key: 'mud',
+    threshold: FLAW_THRESHOLDS.mud,
+    label: 'Mud Fog \u00b7 Clean low end',
+    cmd: 'cleaner low end',
+  }),
+  Object.freeze({
+    key: 'phase',
+    threshold: FLAW_THRESHOLDS.phase,
+    label: 'Sub Phase \u00b7 Center low end',
+    cmd: 'heartbeat centred',
+  }),
+  Object.freeze({
+    key: 'strain',
+    threshold: FLAW_THRESHOLDS.strain,
+    label: 'Brittle Strain \u00b7 Soften & warm',
+    cmd: 'warmer, less compression',
+  }),
+]);
+
+export const ZONE_HINTS = Object.freeze({
+  core: 'CORE \u00b7 Vertical: Analog Warmth \u00b7 Horizontal: Analog Drift',
+  crown: 'CROWN \u00b7 Vertical: Filter Cutoff \u00b7 Horizontal: Resonance & Drive',
+  wings: 'WINGS \u00b7 Vertical: Osc A FM Warp \u00b7 Horizontal: Unison Width & Detune',
+  halo: 'HALO \u00b7 Vertical: Reverb / Bode Mix \u00b7 Horizontal: LFO 1 Rate',
+});
+
+export const WAKE_ECHO =
+  'EVO awake \u00b7 type a sentence (add tube distortion, add formant filter, add delay, undo), sculpt anatomy, or hold Space for C2';
+
+export function evaluateFlaws(signals) {
+  const s = signals && typeof signals === 'object' ? signals : {};
+  const mud = (Number(s.mud) || 0) > FLAW_THRESHOLDS.mud;
+  const phase = (Number(s.phase) || 0) > FLAW_THRESHOLDS.phase;
+  const strain = (Number(s.strain) || 0) > FLAW_THRESHOLDS.strain;
+  const chips = Object.freeze(FLAW_DEFINITIONS.filter((d) => (Number(s[d.key]) || 0) > d.threshold));
+  return Object.freeze({ mud, phase, strain, chips });
+}
+
+export function sculptZoneFromCreatureZone(z) {
+  if (z === 'core' || z === 'crown') return z;
+  return z === 'left' || z === 'right' ? 'wings' : 'halo';
+}
+
+export function macroNamesFromPatch(patch) {
+  const out = [];
+  for (let i = 1; i <= 8; i++) {
+    const raw = getPath(patch, `macro${i}.name`);
+    const trimmed = typeof raw === 'string' ? raw.trim() : '';
+    out.push(trimmed || `Macro ${i}`);
+  }
+  return Object.freeze(out);
+}
+
+function enableAndFeedFilter1Ops(startPatch) {
+  const ops = [];
+  if (!startPatch?.filter1?.on) {
+    ops.push({ op: 'enable', target: 'filter1' });
+    for (const osc of ['oscA', 'oscB', 'oscC']) {
+      if (startPatch?.[osc]?.on && startPatch?.[osc]?.route === 'direct') {
+        ops.push({ op: 'route', from: osc, to: 'filter1' });
+      }
+    }
+  }
+  return ops;
+}
+
+function filterCutoffSweep(schema, startPatch, totalDy, sensitivity) {
+  const cutoffDef = lookup(schema, 'filter1.cutoff', startPatch).def;
+  const minHz = cutoffDef?.min ?? 20;
+  const maxHz = cutoffDef?.max ?? 20000;
+  const defSpec = cutoffDef ?? { min: minHz, max: maxHz, scale: 'log' };
+  // When Filter 1 starts off, the sound is unfiltered, so sweeping begins from fully open (maxHz).
+  const baseHz = startPatch?.filter1?.on
+    ? clamp(Number(startPatch.filter1.cutoff) || 2000, minHz, maxHz)
+    : maxHz;
+  const startNorm = clamp01(toNorm(defSpec, baseHz));
+  const nextNorm = clamp01(startNorm - totalDy * sensitivity);
+  return Math.round(clamp(fromNorm(defSpec, nextNorm), minHz, maxHz));
+}
+
+// Pure mapping from initial patch + sculpt zone + locked axis + normalized drag displacement
+// to validated Operations and HUD readout. Never mutates `startPatch`.
+export function buildSculptOps(schema, startPatch, zone, axis, totalDx, totalDy) {
+  const z = zone || 'crown';
+
+  if (z === 'core') {
+    if (axis === 'v') {
+      const warmth = round2(clamp01((startPatch?.analog?.warmth ?? 0.25) - totalDy * 1.4));
+      return {
+        ops: [{ op: 'set', target: 'analog.warmth', value: warmth }],
+        hud: `CORE \u00b7 Warmth ${Math.round(warmth * 100)}%`,
+      };
+    }
+    const drift = round2(clamp01((startPatch?.analog?.drift ?? 0.15) + totalDx * 1.4));
+    return {
+      ops: [{ op: 'set', target: 'analog.drift', value: drift }],
+      hud: `CORE \u00b7 Analog Drift ${Math.round(drift * 100)}%`,
+    };
+  }
+
+  if (z === 'wings') {
+    if (axis === 'v') {
+      const ops = [];
+      if (startPatch?.oscA?.warp1?.mode === 'off') {
+        ops.push(
+          { op: 'set', target: 'oscA.warp1.mode', value: 'fm' },
+          { op: 'set', target: 'oscA.warp1.source', value: 'oscB' },
+        );
+      }
+      const amt = round2(clamp01((startPatch?.oscA?.warp1?.amount ?? 0) - totalDy * 1.1));
+      ops.push({ op: 'set', target: 'oscA.warp1.amount', value: amt });
+      return {
+        ops,
+        hud: `WINGS \u00b7 Osc A Warp ${Math.round(amt * 100)}%`,
+      };
+    }
+    const ops = [];
+    if ((startPatch?.oscA?.unison?.count ?? 1) < 3) {
+      ops.push({ op: 'set', target: 'oscA.unison.count', value: 3 });
+    }
+    const width = round2(clamp01((startPatch?.oscA?.unison?.width ?? 0.8) + totalDx * 1.3));
+    const detune = round2(clamp01((startPatch?.oscA?.unison?.detune ?? 0.25) + totalDx * 0.65));
+    ops.push(
+      { op: 'set', target: 'oscA.unison.width', value: width },
+      { op: 'set', target: 'oscA.unison.detune', value: detune },
+    );
+    return {
+      ops,
+      hud: `WINGS \u00b7 Width ${Math.round(width * 100)}% \u00b7 Detune ${Math.round(detune * 100)}%`,
+    };
+  }
+
+  if (z === 'halo') {
+    if (axis === 'v') {
+      const sp = findSlot(startPatch, 'bode') || findSlot(startPatch, 'reverb') || findSlot(startPatch, 'delay');
+      if (sp) {
+        const L = lookup(schema, `${sp}.mix`, startPatch);
+        const curMix = L.error ? 0.25 : (L.read() ?? 0.25);
+        const mix = round2(clamp01(curMix - totalDy * 1.3));
+        const slotType = L.slot?.type ?? 'space';
+        return {
+          ops: [{ op: 'set', target: `${sp}.mix`, value: mix }],
+          hud: `HALO \u00b7 ${slotType.toUpperCase()} Mix ${Math.round(mix * 100)}%`,
+        };
+      }
+      const cutoff = filterCutoffSweep(schema, startPatch, totalDy, 1.25);
+      return {
+        ops: [...enableAndFeedFilter1Ops(startPatch), { op: 'set', target: 'filter1.cutoff', value: cutoff }],
+        hud: `HALO \u00b7 Filter Cutoff ${cutoff} Hz`,
+      };
+    }
+    const ops = [];
+    if (startPatch?.lfo1?.sync !== 0) {
+      ops.push({ op: 'set', target: 'lfo1.sync', value: 0 });
+    }
+    const rateDef = lookup(schema, 'lfo1.rate', startPatch).def;
+    const minRate = Math.max(rateDef?.min ?? 0.01, 0.1);
+    const maxRate = Math.min(rateDef?.max ?? 1000, 24);
+    const baseRate = clamp(Number(startPatch?.lfo1?.rate) || 2, minRate, maxRate);
+    const rate = round2(clamp(baseRate * Math.exp(totalDx * 2.2), minRate, maxRate));
+    ops.push({ op: 'set', target: 'lfo1.rate', value: rate });
+    return {
+      ops,
+      hud: `HALO \u00b7 LFO 1 Rate ${rate.toFixed(2)} Hz`,
+    };
+  }
+
+  // Default: Crown (Filter 1 cutoff vertically, Filter 1 resonance & drive horizontally).
+  // Crown sits in the top third of the canvas, so 3.0x lets an upward stroke reach 20 kHz cleanly.
+  if (axis === 'v') {
+    const cutoff = filterCutoffSweep(schema, startPatch, totalDy, 3.0);
+    return {
+      ops: [...enableAndFeedFilter1Ops(startPatch), { op: 'set', target: 'filter1.cutoff', value: cutoff }],
+      hud: `CROWN \u00b7 Filter 1 Cutoff ${cutoff} Hz`,
+    };
+  }
+
+  const cutoffDef = lookup(schema, 'filter1.cutoff', startPatch).def;
+  const maxHz = cutoffDef?.max ?? 20000;
+  const ops = [...enableAndFeedFilter1Ops(startPatch)];
+  if (!startPatch?.filter1?.on) {
+    ops.push({ op: 'set', target: 'filter1.cutoff', value: maxHz });
+  }
+  const res = round2(clamp01((startPatch?.filter1?.res ?? 0.15) + totalDx * 1.2));
+  const drive = round2(clamp01((startPatch?.filter1?.drive ?? 0) + totalDx * 0.9));
+  ops.push(
+    { op: 'set', target: 'filter1.res', value: res },
+    { op: 'set', target: 'filter1.drive', value: drive },
+  );
+  return {
+    ops,
+    hud: `CROWN \u00b7 Res ${Math.round(res * 100)}% \u00b7 Drive ${Math.round(drive * 100)}%`,
+  };
+}
+
+function defaultFeatures() {
+  return {
+    rms: 0,
+    peak: 0,
+    voices: 0,
+    sub: 0,
+    bass: 0,
+    lowMid: 0,
+    mid: 0,
+    presence: 0,
+    air: 0,
+    lowMidRatioDb: -20,
+    crest: 10,
+    correlationLow: 1,
+    brightness: 0,
+    drive: 0,
+    cutoffNorm: 1,
+    widthNorm: 0,
+    edge: 0,
+    tempo: 120,
+    level: 0.8,
+    macros: new Array(8).fill(0),
+    lfoOut: new Array(10).fill(0),
+    lfoPh: new Array(10).fill(0),
+    envOut: new Array(4).fill(0),
+  };
+}
+
+function defaultSetTimer(fn, ms) {
+  const handle = setTimeout(fn, ms);
+  if (handle && typeof handle.unref === 'function') handle.unref();
+  return handle;
+}
+
+export function createPageController(schema, opts = {}) {
+  const host = opts.host ?? {};
+  const creatures = Array.isArray(opts.creatures) && opts.creatures.length
+    ? [...opts.creatures]
+    : ['glass', 'example'];
+  const createModelAdapter = opts.createModelAdapter ?? null;
+  const now = opts.now ?? (() => performance.now());
+  const setTimer = opts.setTimer ?? defaultSetTimer;
+  const clearTimer = opts.clearTimer ?? ((id) => clearTimeout(id));
+
+  const plog = (msg) => {
+    try { host.log?.(String(msg)); } catch {}
+  };
+
+  const codec = createEngineCodec(schema, {
+    onRefused: (id, value, ctx) => {
+      plog(ctx === 'rack'
+        ? `write refused: ${id} = ${value}, default sent`
+        : `write refused: ${id} = ${value}`);
+    },
+  });
+
+  const session = createSession(schema, {
+    tempo: 120,
+    init: (p) => initFreshPatch(p, schema),
+  });
+  codec.ensurePatchShape(session.patch);
+
+  let selectedCreature = creatures[0];
+  let geminiKey = String(opts.initialGeminiKey ?? '').trim();
+  const refreshModelAdapter = () => {
+    session.model = geminiKey.length > 15 && typeof createModelAdapter === 'function'
+      ? createModelAdapter({ key: geminiKey })
+      : null;
+  };
+  refreshModelAdapter();
+
+  const patchListeners = new Set();
+  const featureListeners = new Set();
+  const echoListeners = new Set();
+  const awakeListeners = new Set();
+  const flawListeners = new Set();
+  const zoneHudListeners = new Set();
+  const macroNameListeners = new Set();
+
+  const subscribe = (set, fn) => {
+    if (typeof fn !== 'function') return () => {};
+    set.add(fn);
+    return () => { set.delete(fn); };
+  };
+
+  const emit = (set, label, ...args) => {
+    for (const fn of set) {
+      try { fn(...args); } catch (err) { plog(`${label}: ${err?.message ?? err}`); }
+    }
+  };
+
+  let lastMacroNames = null;
+  function syncMacroNames() {
+    const names = macroNamesFromPatch(session.patch);
+    const changed =
+      !lastMacroNames ||
+      names.length !== lastMacroNames.length ||
+      names.some((n, i) => n !== lastMacroNames[i]);
+    if (changed) {
+      lastMacroNames = names;
+      try { host.setMacroNames?.(names); } catch (err) { plog(`setMacroNames: ${err?.message ?? err}`); }
+      emit(macroNameListeners, 'macro name listener', names);
+    }
+    return changed;
+  }
+
+  function serializeSession() {
+    const snap = JSON.parse(exportSession(session));
+    snap.creature = selectedCreature;
+    return JSON.stringify(snap);
+  }
+
+  function snapshotPatch() {
+    return JSON.stringify(session.patch);
+  }
+
+  async function pushToHost(writes, rack, includeSession = true) {
+    const patchJson = snapshotPatch();
+    const sessionJson = includeSession ? serializeSession() : null;
+    const appliedPromise = typeof host.applyEdits === 'function'
+      ? host.applyEdits(writes, rack ?? null, patchJson, sessionJson)
+      : writes.length;
+    if (includeSession && typeof host.saveSession === 'function') {
+      try { await host.saveSession(sessionJson, patchJson); } catch (err) { plog(`saveSession: ${err?.message ?? err}`); }
+    }
+    return appliedPromise;
+  }
+
+  async function resync(rampMs = 0) {
+    const payload = codec.encodeResync(session.patch, rampMs);
+    syncMacroNames();
+    return pushToHost(payload.writes, payload.rack, true);
+  }
+
+  const activity = createActivity();
+  const pointer = { x: -1, y: -1 };
+  const feat = defaultFeatures();
+  const activeVoices = new Map();
+
+  let isAwake = false;
+  let holdLatchEnabled = false;
+  let qwertyPianoMode = false;
+  let octaveShift = -1;
+  let auditionTimerId = null;
+
+  let currentSignals = null;
+  let currentFlaws = evaluateFlaws(null);
+  let lastFlawSig = null;
+
+  const pendingPreviewWrites = new Map();
+  let pendingPreviewStructural = false;
+  let pendingPreviewRampMs = 20;
+
+  let sculptDrag = null;
+  let lastSentence = '';
+  let lastSentenceAt = -Infinity;
+
+  function triggerVoice(noteId, midiNote, velocity = 0.85) {
+    if (activeVoices.has(noteId)) {
+      try { host.noteOff?.(activeVoices.get(noteId)); } catch {}
+    }
+    activeVoices.set(noteId, midiNote);
+    try { host.noteOn?.(midiNote, velocity); } catch {}
+  }
+
+  function releaseVoice(noteId) {
+    if (!activeVoices.has(noteId)) return;
+    const midi = activeVoices.get(noteId);
+    activeVoices.delete(noteId);
+    try { host.noteOff?.(midi); } catch {}
+  }
+
+  function releaseAllVoices() {
+    for (const key of [...activeVoices.keys()]) releaseVoice(key);
+  }
+
+  function updateSingleNoteLatch() {
+    if (!isAwake) return;
+    if (holdLatchEnabled) triggerVoice('latch_c2', 36, 0.88);
+    else releaseVoice('latch_c2');
+  }
+
+  function triggerAuditionPreview() {
+    if (holdLatchEnabled) {
+      triggerVoice('latch_c2', 36, 0.88);
+      return;
+    }
+    if (activeVoices.size === 0) {
+      if (auditionTimerId != null) {
+        clearTimer(auditionTimerId);
+        auditionTimerId = null;
+      }
+      const p = session.patch;
+      const isHighPatch = (p?.oscB?.oct ?? 0) >= 1 && (p?.sub?.on ? p.sub.level : 0) < 0.55;
+      const refNote = isHighPatch ? 48 : 36;
+      const holdMs = (p?.env1?.decay ?? 1000) / 1000 < 0.35 && (p?.env1?.sustain ?? 1) < 0.3 ? 420 : 1650;
+      triggerVoice('audition_one_shot', refNote, 0.88);
+      auditionTimerId = setTimer(() => {
+        auditionTimerId = null;
+        releaseVoice('audition_one_shot');
+      }, holdMs);
+    }
+  }
+
+  function emitEcho(msg) {
+    emit(echoListeners, 'ui echo listener', msg);
+  }
+
+  function notifyPatchChange(echoMsg, result = null) {
+    emit(patchListeners, 'ui patch listener', echoMsg, result);
+  }
+
+  function emitZoneHud(textOrNull) {
+    emit(zoneHudListeners, 'zone hud listener', textOrNull);
+  }
+
+  function updateFlawState(signals) {
+    const flaws = evaluateFlaws(signals);
+    currentFlaws = flaws;
+    if (!isAwake) return flaws;
+    const sig = flaws.chips.map((c) => c.key).join(',');
+    if (sig !== lastFlawSig) {
+      lastFlawSig = sig;
+      emit(flawListeners, 'flaw listener', flaws, signals);
+    }
+    return flaws;
+  }
+
+  function computeSnapshotSignals(timeSec) {
+    const t = Number.isFinite(timeSec) ? timeSec : now() * 0.001;
+    return computeSignals(
+      feat,
+      session.patch,
+      {
+        time: t,
+        active: activity.activeAt(t, feat),
+        pointerX: pointer.x,
+        pointerY: pointer.y,
+      },
+      currentSignals,
+    );
+  }
+
+  function awaken(skipAudition = false) {
+    const tSec = now() * 0.001;
+    activity.input(tSec);
+    if (!isAwake) {
+      isAwake = true;
+      if (!skipAudition) triggerAuditionPreview();
+      emitEcho(WAKE_ECHO);
+      emit(awakeListeners, 'awake listener', { skipAudition: !!skipAudition });
+      const snap = currentSignals ?? computeSnapshotSignals(tSec);
+      updateFlawState(snap);
+    }
+  }
+
+  async function restore() {
+    let restored = false;
+    try {
+      const savedSession = await host.getSession?.();
+      if (typeof savedSession === 'string' && savedSession.length > 2 && importSession(session, savedSession)) {
+        codec.ensurePatchShape(session.patch);
+        restored = true;
+        try {
+          const parsed = JSON.parse(migrateSavedJson(savedSession));
+          if (parsed && typeof parsed.creature === 'string' && creatures.includes(parsed.creature)) {
+            selectedCreature = parsed.creature;
+          }
+        } catch {}
+      } else {
+        const savedPatch = await host.getPatch?.();
+        if (typeof savedPatch === 'string' && savedPatch.length > 2) {
+          const p = JSON.parse(migrateSavedJson(savedPatch));
+          if (p && p.fx && p.matrix) {
+            session.patch = codec.ensurePatchShape(p);
+            restored = true;
+          }
+        }
+      }
+      const liveHost = await host.getHostParams?.();
+      if (liveHost && typeof liveHost === 'object') {
+        syncHostParams(session, liveHost);
+      }
+    } catch (err) {
+      plog(`session restore: ${err?.message ?? err}`);
+    }
+
+    if (!restored) {
+      await resync(0);
+    } else {
+      syncMacroNames();
+    }
+    notifyPatchChange('');
+    return { restored, creature: selectedCreature, patch: session.patch };
+  }
+
+  function flushPreview(rampMs = pendingPreviewRampMs) {
+    if (pendingPreviewWrites.size === 0 && !pendingPreviewStructural) return 0;
+    const writes = [];
+    for (const [id, val] of pendingPreviewWrites) {
+      const w = codec.writeFor(session.patch, id, val, rampMs);
+      if (w) writes.push(w);
+    }
+    const rack = pendingPreviewStructural ? codec.engineRack(session.patch) : null;
+    pendingPreviewWrites.clear();
+    pendingPreviewStructural = false;
+    if (writes.length || rack) {
+      pushToHost(writes, rack, false);
+    }
+    return writes.length;
+  }
+
+  async function applySessionTurnResult(r, opts = {}) {
+    codec.ensurePatchShape(session.patch);
+    const macroChanged = syncMacroNames();
+    const payload = codec.encodeSessionResult(session.patch, r, {
+      rampMs: opts.rampMs,
+      resyncRampMs: opts.resyncRampMs,
+    });
+    const shouldPersist =
+      r.resync ||
+      payload.writes.length > 0 ||
+      payload.rack !== null ||
+      (r.accepted && r.accepted.length > 0) ||
+      (r.asks && r.asks.length > 0) ||
+      !!session.pending ||
+      macroChanged;
+
+    if (shouldPersist) {
+      const applied = await pushToHost(payload.writes, payload.rack, true);
+      if (payload.writes.length || payload.rack) {
+        plog(`applied ${applied} writes${payload.rack ? ' + rack' : ''}`);
+      }
+    }
+
+    const msg = r.echo || 'Nothing changed';
+    plog(`echo: ${msg}`);
+    emitEcho(msg);
+    notifyPatchChange(msg, r);
+    const audiblyChanged = r.resync || (r.accepted && r.accepted.some((a) => !a.same));
+    if (audiblyChanged && !opts.skipAudition) {
+      triggerAuditionPreview();
+    }
+    return r;
+  }
+
+  async function submitSentence(promptText, callOpts = {}) {
+    if (!promptText || !String(promptText).trim()) return null;
+    const text = String(promptText).trim();
+    const nowMs = now();
+    const isMetaCmd = /^(undo|redo|start over|reset|init)\b/i.test(text);
+    if (!callOpts.force && !isMetaCmd && text === lastSentence && nowMs - lastSentenceAt < 600) {
+      plog(`duplicate submit ignored: ${text}`);
+      return null;
+    }
+    lastSentence = text;
+    lastSentenceAt = nowMs;
+
+    const p = session.patch;
+    plog(
+      `sentence: ${text} | rack ${(p.fx?.main ?? []).map((x) => x.type).join(',')} | f1 ${
+        p.filter1?.on ? 'on ' + Math.round(p.filter1.cutoff) : 'off'
+      } | rows ${(p.matrix ?? []).map((r) => `${r.source}>${r.target} ${r.amount}`).join(',')}`,
+    );
+
+    awaken(true);
+    session.tempo = feat.tempo || 120;
+
+    const r = await sayAsync(session, text, {
+      features: {
+        rms: feat.rms,
+        lowMidRatioDb: feat.lowMidRatioDb,
+        crest: feat.crest,
+        correlationLow: feat.correlationLow,
+        brightness: feat.brightness,
+      },
+      onThinking: (msg) => emitEcho(msg),
+    });
+
+    if (r.unparsed.length && !session.model) {
+      r.echo += ' \u00b7 (open-ended requests need a model key: Cmd-K)';
+    }
+    plog(
+      `ops: ${JSON.stringify(r.ops)} | accepted ${r.accepted.length} rejected ${r.rejected.length}${
+        r.unparsed.length ? ' | unparsed ' + JSON.stringify(r.unparsed) : ''
+      }${r.asks.length ? ' | ask' : ''}`,
+    );
+
+    return applySessionTurnResult(r, { skipAudition: callOpts.skipAudition });
+  }
+
+  async function undo(callOpts = {}) {
+    awaken(true);
+    lastSentence = '';
+    const r = sessionUndo(session);
+    return applySessionTurnResult(r, { skipAudition: callOpts.skipAudition });
+  }
+
+  async function redo(callOpts = {}) {
+    awaken(true);
+    lastSentence = '';
+    const r = sessionRedo(session);
+    return applySessionTurnResult(r, { skipAudition: callOpts.skipAudition });
+  }
+
+  // Single-parameter console edit. `history: false` queues live preview frames without undo entries;
+  // instant controls (selects, toggles, double-click resets) omit `history: false` to record 1 undo step.
+  function editParam(id, value, editOpts = {}) {
+    const live = editOpts.history === false;
+    const r = applyConsoleEdit(session, id, value, {
+      history: !live,
+      label: editOpts.label,
+      beforeSnapshot: editOpts.beforeSnapshot,
+    });
+    codec.ensurePatchShape(session.patch);
+    const macroChanged = syncMacroNames();
+
+    if (r.rejected.length) {
+      emitEcho(r.echo);
+      return r;
+    }
+
+    if (live) {
+      for (const w of r.writes) {
+        if (!/^matrix\[/.test(w.id)) pendingPreviewWrites.set(w.id, w.to);
+      }
+      if (r.structural) pendingPreviewStructural = true;
+      pendingPreviewRampMs = editOpts.rampMs ?? 18;
+      if (editOpts.immediate) flushPreview(editOpts.rampMs ?? 20);
+      return r;
+    }
+
+    if (r.kind === 'applied' || macroChanged) {
+      const payload = codec.encodeSessionResult(session.patch, r, { rampMs: editOpts.rampMs ?? 20 });
+      pushToHost(payload.writes, payload.rack, true);
+      if (editOpts.echo) emitEcho(editOpts.echoText ?? r.echo);
+    }
+    return r;
+  }
+
+  // Finalizes a continuous single-parameter drag as 1 undo step against `beforeSnapshot`.
+  function commitParam(id, value, commitOpts = {}) {
+    pendingPreviewWrites.delete(id);
+    flushPreview(commitOpts.rampMs ?? 15);
+    const r = applyConsoleEdit(session, id, value, {
+      beforeSnapshot: commitOpts.beforeSnapshot,
+      label: commitOpts.label,
+    });
+    codec.ensurePatchShape(session.patch);
+    const macroChanged = syncMacroNames();
+
+    if (r.rejected.length) {
+      emitEcho(r.echo);
+      return r;
+    }
+
+    if (r.kind === 'applied' || macroChanged) {
+      const rampMs = commitOpts.rampMs ?? 15;
+      const payload = codec.encodeSessionResult(session.patch, r, { rampMs });
+      if (!payload.writes.length && !/^matrix\[/.test(id)) {
+        const L = lookup(schema, id, session.patch);
+        if (!L.error) {
+          const w = codec.writeFor(session.patch, L.def.id, L.read(), rampMs);
+          if (w) payload.writes.push(w);
+        }
+      }
+      pushToHost(payload.writes, payload.rack, true);
+      if (commitOpts.echo) emitEcho(commitOpts.echoText ?? r.echo);
+    }
+    return r;
+  }
+
+  // Validated structural Rack/Matrix edits and atomic multi-op gestures/presets through session.applyDirect.
+  function applyOps(ops, opOpts = {}) {
+    const live = opOpts.history === false;
+    if (!live) flushPreview(opOpts.rampMs ?? 20);
+    const r = applyDirect(session, ops, {
+      beforeSnapshot: opOpts.beforeSnapshot,
+      label: opOpts.label,
+      history: opOpts.history,
+      partial: opOpts.partial,
+    });
+    codec.ensurePatchShape(session.patch);
+    const macroChanged = syncMacroNames();
+
+    if (r.rejected.length && r.kind === 'nothing') {
+      if (opOpts.echo !== false) emitEcho(r.echo);
+      return r;
+    }
+
+    if (live) {
+      for (const w of r.writes) {
+        if (!/^matrix\[/.test(w.id)) pendingPreviewWrites.set(w.id, w.to);
+      }
+      if (r.structural) pendingPreviewStructural = true;
+      pendingPreviewRampMs = opOpts.rampMs ?? 20;
+      return r;
+    }
+
+    if (r.kind === 'applied' || macroChanged) {
+      const rampMs = opOpts.rampMs ?? 30;
+      const payload = codec.encodeSessionResult(session.patch, r, { rampMs });
+      if (!payload.writes.length && opOpts.beforeSnapshot != null) {
+        for (const op of ops ?? []) {
+          if (op?.op === 'set' && op.target && !/^matrix\[/.test(op.target)) {
+            const L = lookup(schema, op.target, session.patch);
+            if (!L.error) {
+              const w = codec.writeFor(session.patch, L.def.id, L.read(), rampMs);
+              if (w) payload.writes.push(w);
+            }
+          }
+        }
+      }
+      pushToHost(payload.writes, payload.rack, true);
+      if (opOpts.echo !== false) emitEcho(opOpts.echoText ?? r.echo);
+      if (opOpts.notifyPatchChange) notifyPatchChange(opOpts.echoText ?? r.echo, r);
+    }
+    return r;
+  }
+
+  function receiveFeatures(f, timeSec) {
+    if (f && typeof f === 'object') Object.assign(feat, f);
+    syncHostParams(session, { macros: feat.macros, level: feat.level });
+    const tSec = Number.isFinite(timeSec) ? timeSec : now() * 0.001;
+    activity.hostParams(tSec, feat.macros, feat.level);
+    if (!isAwake && hasSound(feat)) awaken(true);
+
+    const sig = computeSnapshotSignals(tSec);
+    const flaws = updateFlawState(sig);
+    emit(featureListeners, 'ui feature listener', feat, sig, flaws);
+    return { signals: sig, flaws };
+  }
+
+  function stepFrame(nowMs) {
+    const tSec = (Number.isFinite(nowMs) ? nowMs : now()) * 0.001;
+    if (isAwake) flushPreview();
+    currentSignals = computeSignals(
+      feat,
+      session.patch,
+      {
+        time: tSec,
+        active: activity.activeAt(tSec, feat),
+        pointerX: pointer.x,
+        pointerY: pointer.y,
+      },
+      currentSignals,
+    );
+    updateFlawState(currentSignals);
+    return currentSignals;
+  }
+
+  function resolveCanvasCoords(clientX, clientY, width, height, canvasRect) {
+    if (canvasRect && canvasRect.width > 0 && canvasRect.height > 0) {
+      return {
+        x: (clientX - canvasRect.left) / Math.max(1, canvasRect.width),
+        y: (clientY - canvasRect.top) / Math.max(1, canvasRect.height),
+      };
+    }
+    return {
+      x: clientX / Math.max(1, width),
+      y: clientY / Math.max(1, height),
+    };
+  }
+
+  function beginSculpt({ pointerId = 1, clientX = 0, clientY = 0, width = 1120, height = 700, canvasRect = null, zoneAt = null } = {}) {
+    awaken(true);
+    const w = Math.max(1, width);
+    const h = Math.max(1, height);
+    const nx = clientX / w;
+    const ny = clamp01(1.0 - clientY / h);
+
+    // Single-note sound audition by screen region: left = C2, center = C3, right = C4.
+    const midiNote = nx < 0.38 ? 36 : nx < 0.68 ? 48 : 60;
+    const noteKey = `ptr_${pointerId}`;
+    triggerVoice(noteKey, midiNote, 0.72 + 0.25 * ny);
+
+    const pt = resolveCanvasCoords(clientX, clientY, w, h, canvasRect);
+    const rawZone = typeof zoneAt === 'function' ? zoneAt(pt.x, pt.y) : screenZoneAt(pt.x, pt.y);
+    const zone = sculptZoneFromCreatureZone(rawZone);
+
+    sculptDrag = {
+      id: pointerId,
+      noteKey,
+      x0: clientX,
+      y0: clientY,
+      width: w,
+      height: h,
+      zone,
+      sculpting: false,
+      axis: null,
+      beforeSnapshot: null,
+      startPatch: null,
+      lastOps: [],
+    };
+    return { zone, midiNote, noteKey };
+  }
+
+  function moveSculpt({
+    pointerId = 1,
+    clientX = 0,
+    clientY = 0,
+    width = sculptDrag?.width ?? 1120,
+    height = sculptDrag?.height ?? 700,
+    canvasRect = null,
+    zoneAt = null,
+    consoleActive = false,
+  } = {}) {
+    const w = Math.max(1, width);
+    const h = Math.max(1, height);
+    const pt = resolveCanvasCoords(clientX, clientY, w, h, canvasRect);
+    pointer.x = pt.x;
+    pointer.y = pt.y;
+    activity.input(now() * 0.001);
+
+    const nearBottom = isAwake && clientY > h * 0.84;
+
+    if (!consoleActive && isAwake && (!sculptDrag || !sculptDrag.sculpting)) {
+      const rawZ = typeof zoneAt === 'function' ? zoneAt(pt.x, pt.y) : screenZoneAt(pt.x, pt.y);
+      const hz = sculptZoneFromCreatureZone(rawZ);
+      emitZoneHud(ZONE_HINTS[hz]);
+    }
+
+    if (!sculptDrag || sculptDrag.id !== pointerId) {
+      return { sculpting: false, nearBottom };
+    }
+
+    if (!sculptDrag.sculpting) {
+      if (Math.hypot(clientX - sculptDrag.x0, clientY - sculptDrag.y0) < SCULPT_THRESHOLD_PX) {
+        return { sculpting: false, nearBottom };
+      }
+      sculptDrag.sculpting = true;
+      sculptDrag.axis = Math.abs(clientX - sculptDrag.x0) > Math.abs(clientY - sculptDrag.y0) ? 'h' : 'v';
+      sculptDrag.beforeSnapshot = snapshotPatch();
+      sculptDrag.startPatch = JSON.parse(sculptDrag.beforeSnapshot);
+    }
+
+    const totalDx = (clientX - sculptDrag.x0) / w;
+    const totalDy = (clientY - sculptDrag.y0) / h;
+    const { ops, hud } = buildSculptOps(
+      schema,
+      sculptDrag.startPatch,
+      sculptDrag.zone,
+      sculptDrag.axis,
+      totalDx,
+      totalDy,
+    );
+    sculptDrag.lastOps = ops;
+
+    // Preview against the clean pre-drag snapshot so reversing direction never accumulates drift.
+    session.patch = JSON.parse(sculptDrag.beforeSnapshot);
+    const preview = applyDirect(session, ops, { history: false });
+    codec.ensurePatchShape(session.patch);
+    for (const wr of preview.writes) {
+      if (!/^matrix\[/.test(wr.id)) pendingPreviewWrites.set(wr.id, wr.to);
+    }
+    if (preview.structural) pendingPreviewStructural = true;
+    pendingPreviewRampMs = 40;
+
+    if (hud) emitZoneHud(hud);
+    return { sculpting: true, zone: sculptDrag.zone, axis: sculptDrag.axis, ops, hud, nearBottom };
+  }
+
+  async function endSculpt({ pointerId = 1 } = {}) {
+    if (!sculptDrag || sculptDrag.id !== pointerId) return null;
+    const drag = sculptDrag;
+    sculptDrag = null;
+    if (drag.noteKey) releaseVoice(drag.noteKey);
+
+    if (!drag.sculpting) return { sculpted: false };
+
+    pendingPreviewWrites.clear();
+    pendingPreviewStructural = false;
+
+    // Restore exact pre-drag patch and commit through session.applyDirect as one atomic undo step.
+    session.patch = JSON.parse(drag.beforeSnapshot);
+    const dr = applyDirect(session, drag.lastOps, {
+      beforeSnapshot: drag.beforeSnapshot,
+      label: `Sculpted ${drag.zone}`,
+    });
+    codec.ensurePatchShape(session.patch);
+    syncMacroNames();
+
+    const payload = codec.encodeSessionResult(session.patch, dr, { rampMs: 40 });
+    await pushToHost(payload.writes, payload.rack, true);
+    plog(`drag: ${dr.echo}`);
+    emitEcho(dr.echo);
+    notifyPatchChange(dr.echo, dr);
+    return { sculpted: true, result: dr };
+  }
+
+  function cancelSculpt() {
+    if (!sculptDrag) return;
+    const drag = sculptDrag;
+    sculptDrag = null;
+    if (drag.noteKey) releaseVoice(drag.noteKey);
+    if (drag.sculpting && drag.beforeSnapshot) {
+      pendingPreviewWrites.clear();
+      pendingPreviewStructural = false;
+      session.patch = codec.ensurePatchShape(JSON.parse(drag.beforeSnapshot));
+    }
+  }
+
+  function leaveCanvas() {
+    pointer.x = -1;
+    pointer.y = -1;
+    emitZoneHud(null);
+  }
+
+  async function selectCreature(name) {
+    selectedCreature = creatures.includes(name) ? name : creatures[0];
+    await pushToHost([], null, true);
+    emitEcho(`Creature: ${selectedCreature}`);
+    return selectedCreature;
+  }
+
+  function setGeminiKey(nextKey) {
+    geminiKey = String(nextKey ?? '').trim();
+    refreshModelAdapter();
+    emitEcho(
+      session.model
+        ? 'EVO model bridge active for open-ended sentences'
+        : 'EVO local grammar active (no key)',
+    );
+    return !!session.model;
+  }
+
+  function toggleHoldLatch() {
+    awaken(true);
+    holdLatchEnabled = !holdLatchEnabled;
+    updateSingleNoteLatch();
+    emitEcho(
+      holdLatchEnabled
+        ? 'Sustaining pure C2 reference note for hands-free sound design'
+        : 'C2 latch released \u00b7 Trigger notes via Space, anatomy click, or MIDI',
+    );
+    return holdLatchEnabled;
+  }
+
+  function togglePianoMode() {
+    awaken();
+    qwertyPianoMode = !qwertyPianoMode;
+    emitEcho(
+      qwertyPianoMode
+        ? 'QWERTY Piano active (A-L plays notes \u00b7 press / to prompt)'
+        : 'Direct Prompt active (start typing anywhere to morph)',
+    );
+    return qwertyPianoMode;
+  }
+
+  function shiftOctave(delta) {
+    octaveShift = clamp(octaveShift + Math.sign(delta), -2, 2);
+    emitEcho(`Octave: C${octaveShift + 2}`);
+    return octaveShift;
+  }
+
+  function canModulate(source, aux, target) {
+    const L = lookup(schema, target, session.patch);
+    if (L.error || !L.def) return L.error || 'unknown parameter';
+    if (!L.def.modulatable || L.def.modTarget !== true) {
+      return `${L.def.name ?? L.def.id} cannot be modulated`;
+    }
+    return perVoiceMismatch(schema, [source, aux ?? 'none'], L.def);
+  }
+
+  function choicesFor(id) {
+    const L = lookup(schema, id, session.patch);
+    return L.error ? null : builtChoices(schema, L.def);
+  }
+
+  function dispose() {
+    if (auditionTimerId != null) {
+      clearTimer(auditionTimerId);
+      auditionTimerId = null;
+    }
+    releaseAllVoices();
+  }
+
+  return Object.freeze({
+    schema,
+    codec,
+    get session() { return session; },
+    get isAwake() { return isAwake; },
+    get selectedCreature() { return selectedCreature; },
+    get holdLatchEnabled() { return holdLatchEnabled; },
+    get qwertyPianoMode() { return qwertyPianoMode; },
+    get octaveShift() { return octaveShift; },
+    get geminiKey() { return geminiKey; },
+    get hasModel() { return !!session.model; },
+    get pointer() { return { x: pointer.x, y: pointer.y }; },
+
+    getPatch: () => session.patch,
+    getFeatures: () => feat,
+    getSignals: () => currentSignals ?? computeSnapshotSignals(),
+    getFlaws: () => evaluateFlaws(currentSignals ?? computeSnapshotSignals()),
+    getMacroNames: () => macroNamesFromPatch(session.patch),
+    snapshotPatch,
+    serializeSession,
+
+    restore,
+    resync,
+    awaken,
+    showEcho: emitEcho,
+    submitSentence,
+    undo,
+    redo,
+
+    editParam,
+    commitParam,
+    applyOps,
+    flushPreview,
+
+    canModulate,
+    builtChoices: choicesFor,
+    modTargets: () => modTargets(schema, session.patch),
+
+    receiveFeatures,
+    stepFrame,
+
+    beginSculpt,
+    moveSculpt,
+    endSculpt,
+    cancelSculpt,
+    leaveCanvas,
+
+    triggerVoice,
+    releaseVoice,
+    releaseAllVoices,
+    toggleHoldLatch,
+    togglePianoMode,
+    shiftOctave,
+    selectCreature,
+    setGeminiKey,
+
+    onPatchChange: (fn) => subscribe(patchListeners, fn),
+    onFeatures: (fn) => subscribe(featureListeners, fn),
+    onEcho: (fn) => subscribe(echoListeners, fn),
+    onAwake: (fn) => subscribe(awakeListeners, fn),
+    onFlawsChange: (fn) => subscribe(flawListeners, fn),
+    onZoneHud: (fn) => subscribe(zoneHudListeners, fn),
+    onMacroNamesChange: (fn) => subscribe(macroNameListeners, fn),
+
+    dispose,
+  });
+}

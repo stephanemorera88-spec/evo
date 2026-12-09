@@ -1,0 +1,117 @@
+#include "PluginEditor.h"
+#include "BinaryData.h"
+#include "WebAssetTable.h"
+
+EvoEditor::EvoEditor (EvoProcessor& p)
+    : AudioProcessorEditor (&p), proc (p),
+      web (juce::WebBrowserComponent::Options{}
+               .withNativeIntegrationEnabled()
+               .withNativeFunction ("applyEdits",    [this] (auto& args, auto complete) { applyEdits (args, complete); })
+               .withNativeFunction ("getPatch",      [this] (auto& args, auto complete) { getPatch (args, complete); })
+               .withNativeFunction ("getSession",    [this] (auto& args, auto complete) { getSession (args, complete); })
+               .withNativeFunction ("getHostParams", [this] (auto& args, auto complete) { getHostParams (args, complete); })
+               .withNativeFunction ("log",           [] (auto& args, auto complete)
+                {
+                    static juce::File logFile = juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Library/Logs/EVO/page.log");
+                    logFile.getParentDirectory().createDirectory();
+                    const auto line = juce::Time::getCurrentTime().formatted ("%H:%M:%S ") + (args.size() > 0 ? args[0].toString() : juce::String()) + "\n";
+                    logFile.appendText (line);
+                    complete (true);
+                })
+               .withNativeFunction ("noteOn",     [this] (auto& args, auto complete) { noteEvent (args, complete, true); })
+               .withNativeFunction ("noteOff",    [this] (auto& args, auto complete) { noteEvent (args, complete, false); })
+               .withResourceProvider ([this] (const auto& url) { return getResource (url); }))
+{
+    addAndMakeVisible (web);
+    web.goToURL (juce::WebBrowserComponent::getResourceProviderRoot());
+    setResizable (true, true);
+    setSize (1120, 700); // the creature layout assumes about 700 px tall; at 600 the echo line covers the feet
+    startTimerHz (60);
+}
+
+void EvoEditor::paint (juce::Graphics& g) { g.fillAll (juce::Colours::black); }
+void EvoEditor::resized() { web.setBounds (getLocalBounds()); }
+
+void EvoEditor::timerCallback()
+{
+    const auto f = proc.features();
+    auto* o = new juce::DynamicObject();
+    o->setProperty ("frame", (double) frame++);
+    o->setProperty ("rms", f.rms); o->setProperty ("peak", f.peak); o->setProperty ("voices", f.voices);
+    o->setProperty ("sub", f.sub); o->setProperty ("bass", f.bass); o->setProperty ("lowMid", f.lowMid); o->setProperty ("mid", f.mid); o->setProperty ("presence", f.presence); o->setProperty ("air", f.air);
+    o->setProperty ("lowMidRatioDb", f.lowMidRatioDb); o->setProperty ("crest", f.crest); o->setProperty ("correlationLow", f.correlationLow); o->setProperty ("brightness", f.brightness);
+    o->setProperty ("drive", f.drive); o->setProperty ("cutoffNorm", f.cutoffNorm); o->setProperty ("widthNorm", f.widthNorm); o->setProperty ("edge", f.edge);
+    o->setProperty ("level", proc.hostParamValue (EvoProcessor::kMasterSlot));
+    juce::Array<juce::var> macros;
+    for (int m = 0; m < EvoProcessor::kNumMacros; ++m) macros.add ((double) proc.hostParamValue (m));
+    o->setProperty ("macros", macros);
+    o->setProperty ("tempo", f.tempo);
+    o->setProperty ("lfo1Out", f.lfo1Out);
+    juce::Array<juce::var> lfoOutArr, lfoPhArr, envOutArr;
+    lfoOutArr.ensureStorageAllocated (evo::kNumLfos);
+    lfoPhArr.ensureStorageAllocated (evo::kNumLfos);
+    for (int l = 0; l < evo::kNumLfos; ++l) { lfoOutArr.add ((double) f.lfoOut[l]); lfoPhArr.add ((double) f.lfoPh[l]); }
+    envOutArr.ensureStorageAllocated (evo::kNumEnvs);
+    for (int e = 0; e < evo::kNumEnvs; ++e) envOutArr.add ((double) f.envOut[e]);
+    o->setProperty ("lfoOut", lfoOutArr);
+    o->setProperty ("lfoPh", lfoPhArr);
+    o->setProperty ("envOut", envOutArr);
+    web.emitEventIfBrowserIsVisible ("features", juce::var (o));
+}
+
+// applyEdits(writes, rackOrNull, patchJson, sessionJsonOrNull) -> number of writes applied
+void EvoEditor::applyEdits (const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion complete)
+{
+    int applied = 0;
+    if (args.size() > 0) applied = proc.applyWrites (args[0]);
+    if (args.size() > 1 && args[1].isObject()) proc.applyRack (args[1]);
+    if (args.size() > 2 && args[2].isString()) proc.setPatchJson (args[2].toString());
+    if (args.size() > 3 && args[3].isString()) proc.setSessionJson (args[3].toString());
+    complete (applied);
+}
+
+void EvoEditor::getPatch (const juce::Array<juce::var>&, juce::WebBrowserComponent::NativeFunctionCompletion complete)
+{
+    complete (proc.getPatchJson());
+}
+
+void EvoEditor::getSession (const juce::Array<juce::var>&, juce::WebBrowserComponent::NativeFunctionCompletion complete)
+{
+    complete (proc.getSessionJson());
+}
+
+void EvoEditor::getHostParams (const juce::Array<juce::var>&, juce::WebBrowserComponent::NativeFunctionCompletion complete)
+{
+    auto* o = new juce::DynamicObject();
+    juce::Array<juce::var> macros;
+    for (int m = 0; m < EvoProcessor::kNumMacros; ++m) macros.add ((double) proc.hostParamValue (m));
+    o->setProperty ("macros", macros);
+    o->setProperty ("level", (double) proc.hostParamValue (EvoProcessor::kMasterSlot));
+    complete (juce::var (o));
+}
+
+void EvoEditor::noteEvent (const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion complete, bool on)
+{
+    const int note = args.size() > 0 ? (int) args[0] : 60;
+    const float vel = args.size() > 1 ? (float) (double) args[1] : 0.8f;
+    auto m = on ? juce::MidiMessage::noteOn (1, note, vel) : juce::MidiMessage::noteOff (1, note);
+    m.setTimeStamp (juce::Time::getMillisecondCounterHiRes() * 0.001);
+    proc.midiCollector.addMessageToQueue (m);
+    complete (true);
+}
+
+std::optional<juce::WebBrowserComponent::Resource> EvoEditor::getResource (const juce::String& url)
+{
+    const auto rawPath = url == "/" ? juce::String ("index.html") : url.fromFirstOccurrenceOf ("/", false, false);
+    const auto path = rawPath.upToFirstOccurrenceOf ("?", false, false).upToFirstOccurrenceOf ("#", false, false);
+    for (const auto& asset : kEvoWebAssets)
+    {
+        if (path == asset.urlPath)
+        {
+            std::vector<std::byte> v ((size_t) asset.size);
+            std::memcpy (v.data(), asset.data, (size_t) asset.size);
+            return juce::WebBrowserComponent::Resource { std::move (v), juce::String (asset.mime) };
+        }
+    }
+    return std::nullopt;
+}

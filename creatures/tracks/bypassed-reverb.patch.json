@@ -1,0 +1,484 @@
+{
+  "fx": {
+    "main": [
+      {
+        "type": "reverb",
+        "params": {
+          "mode": "plate",
+          "size": 0.5,
+          "preDelay": 10,
+          "damp": 0.4,
+          "lowCut": 100,
+          "highCut": 12000,
+          "width": 1,
+          "mix": 0.6,
+          "bypass": 1
+        }
+      }
+    ],
+    "bus1": [],
+    "bus2": []
+  },
+  "matrix": [],
+  "oscA": {
+    "on": 1,
+    "mode": "wavetable",
+    "wavetable": "default_shapes",
+    "wtPos": 0.66,
+    "oct": 0,
+    "semi": 0,
+    "fine": 0,
+    "coarse": 0,
+    "tuningMode": "semitone",
+    "unison": {
+      "count": 1,
+      "detune": 0.25,
+      "blend": 0.75,
+      "width": 0.8
+    },
+    "phase": 0,
+    "rand": 1,
+    "pan": 0,
+    "level": 0.8,
+    "warp1": {
+      "mode": "off",
+      "amount": 0,
+      "source": "oscB"
+    },
+    "warp2": {
+      "mode": "off",
+      "amount": 0,
+      "source": "oscB"
+    },
+    "route": "direct",
+    "sample": {
+      "start": 0,
+      "end": 1,
+      "loopStart": 0,
+      "loopEnd": 1,
+      "crossfade": 0,
+      "rate": 1,
+      "loopMode": "off"
+    },
+    "granular": {
+      "scan": 0,
+      "density": 16,
+      "length": 0.3,
+      "offset": 0,
+      "pitch": 0,
+      "rand": 0
+    },
+    "spectral": {
+      "scanRate": 1
+    }
+  },
+  "oscB": {
+    "on": 1,
+    "mode": "wavetable",
+    "wavetable": "default_shapes",
+    "wtPos": 0.66,
+    "oct": 0,
+    "semi": 0,
+    "fine": 0,
+    "coarse": 0,
+    "tuningMode": "semitone",
+    "unison": {
+      "count": 1,
+      "detune": 0.25,
+      "blend": 0.75,
+      "width": 0.8
+    },
+    "phase": 0,
+    "rand": 1,
+    "pan": 0,
+    "level": 0.6,
+    "warp1": {
+      "mode": "off",
+      "amount": 0,
+      "source": "oscA"
+    },
+    "warp2": {
+      "mode": "off",
+      "amount": 0,
+      "source": "oscA"
+    },
+    "route": "direct",
+    "sample": {
+      "start": 0,
+      "end": 1,
+      "loopStart": 0,
+      "loopEnd": 1,
+      "crossfade": 0,
+      "rate": 1,
+      "loopMode": "off"
+    },
+    "granular": {
+      "scan": 0,
+      "density": 16,
+      "length": 0.3,
+      "offset": 0,
+      "pitch": 0,
+      "rand": 0
+    },
+    "spectral": {
+      "scanRate": 1
+    }
+  },
+  "oscC": {
+    "on": 0,
+    "mode": "wavetable",
+    "wavetable": "default_shapes",
+    "wtPos": 0.66,
+    "oct": 0,
+    "semi": 0,
+    "fine": 0,
+    "coarse": 0,
+    "tuningMode": "semitone",
+    "unison": {
+      "count": 1,
+      "detune": 0.25,
+      "blend": 0.75,
+      "width": 0.8
+    },
+    "phase": 0,
+    "rand": 1,
+    "pan": 0,
+    "level": 0.6,
+    "warp1": {
+      "mode": "off",
+      "amount": 0,
+      "source": "oscA"
+    },
+    "warp2": {
+      "mode": "off",
+      "amount": 0,
+      "source": "oscA"
+    },
+    "route": "direct",
+    "sample": {
+      "start": 0,
+      "end": 1,
+      "loopStart": 0,
+      "loopEnd": 1,
+      "crossfade": 0,
+      "rate": 1,
+      "loopMode": "off"
+    },
+    "granular": {
+      "scan": 0,
+      "density": 16,
+      "length": 0.3,
+      "offset": 0,
+      "pitch": 0,
+      "rand": 0
+    },
+    "spectral": {
+      "scanRate": 1
+    }
+  },
+  "sub": {
+    "on": 1,
+    "shape": "sine",
+    "oct": -1,
+    "level": 0.7,
+    "directOut": 1,
+    "pan": 0
+  },
+  "noise": {
+    "on": 0,
+    "sample": "white",
+    "pitch": 0,
+    "level": 0.2,
+    "oneShot": 0,
+    "keyTrack": 0,
+    "pan": 0,
+    "phase": 0
+  },
+  "filter1": {
+    "on": 0,
+    "type": "lp_12",
+    "cutoff": 2000,
+    "res": 0.15,
+    "drive": 0,
+    "driveClean": 0,
+    "fat": 0,
+    "mix": 1,
+    "level": 1,
+    "pan": 0
+  },
+  "filter2": {
+    "on": 0,
+    "type": "lp_12",
+    "cutoff": 2000,
+    "res": 0.15,
+    "drive": 0,
+    "driveClean": 0,
+    "fat": 0,
+    "mix": 1,
+    "level": 1,
+    "pan": 0
+  },
+  "filters": {
+    "routing": "series"
+  },
+  "env1": {
+    "attack": 2,
+    "hold": 0,
+    "decay": 1000,
+    "sustain": 1,
+    "release": 300,
+    "bpm": 0,
+    "invertLegato": 0
+  },
+  "env2": {
+    "attack": 2,
+    "hold": 0,
+    "decay": 1000,
+    "sustain": 1,
+    "release": 300,
+    "bpm": 0,
+    "invertLegato": 0
+  },
+  "env3": {
+    "attack": 2,
+    "hold": 0,
+    "decay": 1000,
+    "sustain": 1,
+    "release": 300,
+    "bpm": 0,
+    "invertLegato": 0
+  },
+  "env4": {
+    "attack": 2,
+    "hold": 0,
+    "decay": 1000,
+    "sustain": 1,
+    "release": 300,
+    "bpm": 0,
+    "invertLegato": 0
+  },
+  "lfo1": {
+    "shape": "sine",
+    "sync": 1,
+    "division": "1/4",
+    "rate": 2,
+    "mode": "trigger",
+    "rise": 0,
+    "delay": 0,
+    "smooth": 0,
+    "phase": 0
+  },
+  "lfo2": {
+    "shape": "sine",
+    "sync": 1,
+    "division": "1/4",
+    "rate": 2,
+    "mode": "trigger",
+    "rise": 0,
+    "delay": 0,
+    "smooth": 0,
+    "phase": 0
+  },
+  "lfo3": {
+    "shape": "sine",
+    "sync": 1,
+    "division": "1/4",
+    "rate": 2,
+    "mode": "trigger",
+    "rise": 0,
+    "delay": 0,
+    "smooth": 0,
+    "phase": 0
+  },
+  "lfo4": {
+    "shape": "sine",
+    "sync": 1,
+    "division": "1/4",
+    "rate": 2,
+    "mode": "trigger",
+    "rise": 0,
+    "delay": 0,
+    "smooth": 0,
+    "phase": 0
+  },
+  "lfo5": {
+    "shape": "sine",
+    "sync": 1,
+    "division": "1/4",
+    "rate": 2,
+    "mode": "trigger",
+    "rise": 0,
+    "delay": 0,
+    "smooth": 0,
+    "phase": 0
+  },
+  "lfo6": {
+    "shape": "sine",
+    "sync": 1,
+    "division": "1/4",
+    "rate": 2,
+    "mode": "trigger",
+    "rise": 0,
+    "delay": 0,
+    "smooth": 0,
+    "phase": 0
+  },
+  "lfo7": {
+    "shape": "sine",
+    "sync": 1,
+    "division": "1/4",
+    "rate": 2,
+    "mode": "trigger",
+    "rise": 0,
+    "delay": 0,
+    "smooth": 0,
+    "phase": 0
+  },
+  "lfo8": {
+    "shape": "sine",
+    "sync": 1,
+    "division": "1/4",
+    "rate": 2,
+    "mode": "trigger",
+    "rise": 0,
+    "delay": 0,
+    "smooth": 0,
+    "phase": 0
+  },
+  "lfo9": {
+    "shape": "sine",
+    "sync": 1,
+    "division": "1/4",
+    "rate": 2,
+    "mode": "trigger",
+    "rise": 0,
+    "delay": 0,
+    "smooth": 0,
+    "phase": 0
+  },
+  "lfo10": {
+    "shape": "sine",
+    "sync": 1,
+    "division": "1/4",
+    "rate": 2,
+    "mode": "trigger",
+    "rise": 0,
+    "delay": 0,
+    "smooth": 0,
+    "phase": 0
+  },
+  "macro1": {
+    "value": 0,
+    "name": "Macro 1"
+  },
+  "macro2": {
+    "value": 0,
+    "name": "Macro 2"
+  },
+  "macro3": {
+    "value": 0,
+    "name": "Macro 3"
+  },
+  "macro4": {
+    "value": 0,
+    "name": "Macro 4"
+  },
+  "macro5": {
+    "value": 0,
+    "name": "Macro 5"
+  },
+  "macro6": {
+    "value": 0,
+    "name": "Macro 6"
+  },
+  "macro7": {
+    "value": 0,
+    "name": "Macro 7"
+  },
+  "macro8": {
+    "value": 0,
+    "name": "Macro 8"
+  },
+  "mix": {
+    "oscA": {
+      "level": 1,
+      "pan": 0
+    },
+    "oscB": {
+      "level": 1,
+      "pan": 0
+    },
+    "oscC": {
+      "level": 1,
+      "pan": 0
+    },
+    "sub": {
+      "level": 1,
+      "pan": 0
+    },
+    "noise": {
+      "level": 1,
+      "pan": 0
+    },
+    "filter1": {
+      "route": "main",
+      "level": 1
+    },
+    "filter2": {
+      "route": "main",
+      "level": 1
+    },
+    "main": {
+      "level": 1
+    },
+    "bus1": {
+      "level": 1
+    },
+    "bus2": {
+      "level": 1
+    },
+    "direct": {
+      "level": 1
+    }
+  },
+  "master": {
+    "level": 0.8
+  },
+  "voice": {
+    "poly": 16,
+    "mode": "poly",
+    "porta": {
+      "time": 0,
+      "curve": 0,
+      "always": 0
+    }
+  },
+  "kb": {
+    "transpose": 0,
+    "key": "C",
+    "scale": "chromatic",
+    "swing": 0
+  },
+  "arp": {
+    "on": 0,
+    "shape": "up",
+    "division": "1/16",
+    "transposeShift": 0,
+    "range": 1,
+    "latch": 0,
+    "gate": 0.8,
+    "chance": 1,
+    "repeats": 1,
+    "offset": 0,
+    "velocityDecay": 0
+  },
+  "clip": {
+    "on": 0,
+    "slot": 1
+  },
+  "analog": {
+    "drift": 0.15,
+    "warmth": 0.25,
+    "envCurve": 0.5
+  }
+}

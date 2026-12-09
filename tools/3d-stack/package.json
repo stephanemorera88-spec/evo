@@ -1,0 +1,12 @@
+{
+  "name": "evo-3d-stack",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "postprocessing": "6.39.6",
+    "three": "0.175.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12"
+  }
+}
