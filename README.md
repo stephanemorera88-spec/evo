@@ -4,6 +4,8 @@
 
 Created by [Stephane Morera](https://stephanemorera.com). Free and open source.
 
+I came up with EVO, designed it and directed every decision. AI models wrote the code, and I say that loud and proud.
+
 EVO is a synthesizer plugin for macOS, built as a VST3 and a standalone app, whose interface is an animated creature. You shape the sound by typing plain sentences such as "brighter" or "put the wobble rate on macro 3", and the creature moves with what the plugin measures in the audio.
 
 [![The alive-3d creature in the EVO standalone app, five eyes open inside a chrome coral lattice](docs/evo-alive-3d.jpg)](https://stephanemorera88-spec.github.io/evo/)
