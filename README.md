@@ -14,7 +14,9 @@ The Analog Console button switches to a knob view of the same patch.
 
 The creature watches your cursor. Move the pointer over it and the body leans toward you, and on `alive-3d` the eyes turn to follow.
 
-Click and drag on the creature and the sound changes as you move. Each part of the body has two controls, one for dragging up and down and one for dragging side to side. A label at the top of the window names the control and its value while you drag. A plain click changes nothing, and each drag is one undo step.
+Click anywhere on the creature and slide, and that part of its body works like a knob. Each part of the body has two controls, one for dragging up and down and one for dragging side to side. A label at the top of the window names the control and its value while you drag. A plain click changes nothing, and each drag is one undo step.
+
+For example, press on the eye and drag upward. The label reads `CORE · Warmth 40%` and the number climbs as you go. Do the same in the dark space around the body and the reverb mix rises, and the creature changes with the sound.
 
 | Where you drag | Up and down | Side to side |
 |---|---|---|
