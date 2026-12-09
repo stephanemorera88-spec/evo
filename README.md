@@ -60,7 +60,7 @@ Live performance with a MIDI controller is the next goal. Today EVO plays notes 
 
 ## Make your own creature
 
-EVO is open source because we want to see you make your own creature. Who can make the coolest?
+We made EVO open source to see where people take it. Try making a creature of your own.
 
 A creature is one JavaScript file. It gets a canvas and 28 named signals that describe the sound, and it draws whatever you like. Copy `creatures/example`, which is 67 lines, and follow `creatures/README.md`. When you have one, open an issue with a clip or a link so we can see it.
 
