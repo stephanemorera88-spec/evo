@@ -58,7 +58,7 @@ Live performance with a MIDI controller is the next goal. Today EVO plays notes 
 - `glass` is the first creature, one WebGL2 shader over a painted body map.
 - `example` is about sixty lines and is the one to copy when you write your own.
 
-## Make your own creature
+## What does your creature sound like?
 
 We made EVO open source to see where people take it. Try making a creature of your own.
 
