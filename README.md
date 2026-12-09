@@ -58,6 +58,12 @@ Live performance with a MIDI controller is the next goal. Today EVO plays notes 
 - `glass` is the first creature, one WebGL2 shader over a painted body map.
 - `example` is about sixty lines and is the one to copy when you write your own.
 
+## Make your own creature
+
+EVO is open source because we want to see you make your own creature. Who can make the coolest?
+
+A creature is one JavaScript file. It gets a canvas and 28 named signals that describe the sound, and it draws whatever you like. Copy `creatures/example`, which is 67 lines, and follow `creatures/README.md`. When you have one, open an issue with a clip or a link so we can see it.
+
 ## See a creature in your browser
 
 The creature lab plays recorded tracks into any creature with no plugin build. From the repository root, start a local web server.
