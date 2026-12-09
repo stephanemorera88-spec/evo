@@ -1,9 +1,10 @@
 cmake_minimum_required(VERSION 3.22)
+# Set before project(), or CMake ignores it and targets the build machine's macOS.
+set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE STRING "")
 project(EVO VERSION 0.0.1)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE STRING "")
 
 add_subdirectory(vendor/JUCE)
 

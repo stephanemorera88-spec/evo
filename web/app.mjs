@@ -8,6 +8,16 @@ import { createCreatureHost } from './creature-host.mjs';
 import { createPageController } from './page-controller.mjs';
 import { mountAnalogConsole } from './analog-console.js';
 
+// The plugin sends saved JSON as base64. JUCE escapes every quote and backslash of a completion
+// value one at a time, so a 375 KB session sent as plain JSON froze the window for minutes.
+function fromBase64(value) {
+  if (typeof value !== 'string' || !value) return value ?? null;
+  const bin = atob(value);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+}
+
 function createJuceHostAdapter() {
   const registered = new Set(window.__JUCE__?.initialisationData?.__juce__functions ?? []);
   const bind = (name, fallback) => (registered.has(name) ? Juce.getNativeFunction(name) : fallback);
@@ -29,8 +39,8 @@ function createJuceHostAdapter() {
   return {
     applyEdits: (writes, rack, patchJson, sessionJson) =>
       applyEditsNative(writes, rack, patchJson, sessionJson),
-    getPatch: () => getPatchNative(),
-    getSession: () => getSessionNative(),
+    getPatch: async () => fromBase64(await getPatchNative()),
+    getSession: async () => fromBase64(await getSessionNative()),
     getHostParams: () => getHostParamsNative(),
     noteOn: (note, velocity) => noteOnNative(note, velocity),
     noteOff: (note) => noteOffNative(note),

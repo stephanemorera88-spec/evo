@@ -72,12 +72,13 @@ void EvoEditor::applyEdits (const juce::Array<juce::var>& args, juce::WebBrowser
 
 void EvoEditor::getPatch (const juce::Array<juce::var>&, juce::WebBrowserComponent::NativeFunctionCompletion complete)
 {
-    complete (proc.getPatchJson());
+    // Base64, decoded by fromBase64 in web/app.mjs. See the note there.
+    complete (juce::Base64::toBase64 (proc.getPatchJson()));
 }
 
 void EvoEditor::getSession (const juce::Array<juce::var>&, juce::WebBrowserComponent::NativeFunctionCompletion complete)
 {
-    complete (proc.getSessionJson());
+    complete (juce::Base64::toBase64 (proc.getSessionJson()));
 }
 
 void EvoEditor::getHostParams (const juce::Array<juce::var>&, juce::WebBrowserComponent::NativeFunctionCompletion complete)
