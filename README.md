@@ -2,6 +2,8 @@
 
 **Your synth comes to life.** The creature is the instrument.
 
+Created by [Stephane Morera](https://stephanemorera.com). Free and open source.
+
 EVO is a synthesizer plugin for macOS, built as a VST3 and a standalone app, whose interface is an animated creature. You shape the sound by typing plain sentences such as "brighter" or "put the wobble rate on macro 3", and the creature moves with what the plugin measures in the audio.
 
 [![The alive-3d creature in the EVO standalone app, five eyes open inside a chrome coral lattice](docs/evo-alive-3d.jpg)](https://stephanemorera88-spec.github.io/evo/)
@@ -62,7 +64,7 @@ Live performance with a MIDI controller is the next goal. Today EVO plays notes 
 
 We made EVO open source to see where people take it. Try making a creature of your own.
 
-A creature is one JavaScript file. It gets a canvas and 28 named signals that describe the sound, and it draws whatever you like. Copy `creatures/example`, which is 67 lines, and follow `creatures/README.md`. When you have one, open an issue with a clip or a link so we can see it.
+A creature is one JavaScript file. It gets a canvas and 28 named signals that describe the sound, and it draws whatever you like. Copy `creatures/example`, which is 67 lines, and follow `creatures/README.md`. When you have one, open a pull request with a clip so we can see it. `CONTRIBUTING.md` has the steps, and creature authors are credited by name.
 
 ## See a creature in your browser
 
