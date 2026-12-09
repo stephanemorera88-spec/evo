@@ -2,6 +2,13 @@ import { clamp, clamp01, easeRate, finite } from "../../web/glass-creature-core.
 import { screenZoneAt } from "../../web/zones.mjs";
 
 const TWO_PI = Math.PI * 2;
+// Exact common-period phase wraps so every fractional multiplier in JS and GLSL is C-infinity continuous
+// across wrap boundaries while keeping float32 GPU uniforms tightly bounded (<= 6283.19 rad).
+const FLOW_WRAP = TWO_PI * 1000;
+const SPIRAL_WRAP = TWO_PI * 10;
+const BEAD_WRAP = TWO_PI * 1000;
+const IDLE_WRAP = TWO_PI * 20;
+const TREMBLE_WRAP = TWO_PI * 10;
 
 function isRealWebGL2(gl) {
   return typeof WebGL2RenderingContext !== "undefined" && gl instanceof WebGL2RenderingContext;
@@ -130,13 +137,15 @@ export default function createCreature(canvas) {
     );
     const heatTarget = drive ** 0.75;
     const frostWarpTarget = warp * awake;
-    const frostTrigger = clamp01(clamp01((space - 0.40) / 0.42) + clamp01((warp - 0.35) / 0.45));
-    const hotFrostSuppress = 1 - 0.92 * heatTarget * frostTrigger;
+    const frostTrigger = clamp01(clamp01((space - 0.40) / 0.42) + clamp01((warp - 0.25) / 0.35));
+    const hotFrostSuppress = 1 - clamp01((heatTarget - 0.18) / 0.36) * frostTrigger;
     const branchDepthTarget =
       clamp(warp * 3.4 + formant * 2.8 + Math.max(0, edge - 0.58) * 2.2, 0, 4) * hotFrostSuppress * awake;
-    const coralMandala = clamp01((branchDepthTarget - 2.85) / 0.55) * (1 - clamp01((heatTarget - 0.45) / 0.35));
-    const chordCoralMandala = notes >= 3 ? clamp01((branchDepthTarget - 1.40) / 0.90) : 0;
-    const extraFlowersTarget = 4 * Math.max(coralMandala, chordCoralMandala) * awake;
+    const extraFlowersFor = (bd, ht) => {
+      const coralMandala = clamp01((bd - 2.85) / 0.55) * (1 - clamp01((ht - 0.45) / 0.35));
+      const chordCoralMandala = notes >= 3 ? clamp01((bd - 2.00) / 0.65) : 0;
+      return 4 * Math.max(coralMandala, chordCoralMandala) * awake;
+    };
     const dyadTarget = (notes >= 2 ? 1 : 0) * awake;
 
     const heartSound = clamp01(Math.max(0.14 + 0.05 * Math.sin(time * 1.8), (b0 + b1) * 4.2));
@@ -167,6 +176,10 @@ export default function createCreature(canvas) {
     );
     const harmonyTarget = harmSound * awake + 0.65 * (1 - awake);
 
+    if (initialized && dt <= 0) {
+      return;
+    }
+
     st.awake = awake;
     st.sleepBreath = (1 - awake) * (0.5 - 0.5 * Math.cos((time % 4.0) * (Math.PI * 0.5)));
 
@@ -177,7 +190,7 @@ export default function createCreature(canvas) {
       st.skin = heatTarget;
       st.frostWarp = frostWarpTarget;
       st.branchDepth = branchDepthTarget;
-      st.extraFlowers = extraFlowersTarget;
+      st.extraFlowers = extraFlowersFor(st.branchDepth, st.heat);
       st.dyad = dyadTarget;
       st.heartbeat = heartbeatTarget;
       st.viscosity = viscosityTarget;
@@ -199,7 +212,7 @@ export default function createCreature(canvas) {
       st.spinePos = lfoLead >= 0 ? clamp01(finite(lfoPhase[lfoLead], 0)) : 0;
       st.spineGlow = lfoLead >= 0 ? lfoAbs * awake : 0;
       heldPeak = peak;
-    } else if (dt > 0) {
+    } else {
       const e08 = easeRate(0.08, step);
       const e10 = easeRate(0.10, step);
       const e12 = easeRate(0.12, step);
@@ -210,7 +223,8 @@ export default function createCreature(canvas) {
       st.skin = st.heat;
       st.frostWarp += (frostWarpTarget - st.frostWarp) * e12;
       st.branchDepth += (branchDepthTarget - st.branchDepth) * e10;
-      st.extraFlowers += (extraFlowersTarget - st.extraFlowers) * e14;
+      const extraFlowersTarget = extraFlowersFor(st.branchDepth, st.heat);
+      st.extraFlowers += (extraFlowersTarget - st.extraFlowers) * e10;
       st.dyad += (dyadTarget - st.dyad) * e14;
       st.heartbeat += (heartbeatTarget - st.heartbeat) * e14;
       st.viscosity += (viscosityTarget - st.viscosity) * e14;
@@ -283,11 +297,11 @@ export default function createCreature(canvas) {
       st.whiteHot += (whiteHotTarget - st.whiteHot) * easeRate(whRate, step);
 
       const stiff = 1 - 0.55 * st.strain;
-      st.flowPh = (st.flowPh + dt * (0.55 + 2.7 * st.viscosity) * (1 + 0.18 * st.breath) * stiff) % TWO_PI;
-      st.spiralPh = (st.spiralPh + dt * (1.2 + 4.4 * st.spiral)) % TWO_PI;
-      st.beadPh = (st.beadPh + dt * (0.28 + 0.90 * st.droplets) * (0.35 + 0.65 * awake)) % TWO_PI;
-      st.idlePh = (st.idlePh + dt * 0.50 * (1 - 0.65 * st.strain)) % TWO_PI;
-      st.tremblePh = (st.tremblePh + dt * 22.0) % TWO_PI;
+      st.flowPh = (st.flowPh + dt * (0.55 + 2.7 * st.viscosity) * (1 + 0.18 * st.breath) * stiff) % FLOW_WRAP;
+      st.spiralPh = (st.spiralPh + dt * (1.2 + 4.4 * st.spiral)) % SPIRAL_WRAP;
+      st.beadPh = (st.beadPh + dt * (0.28 + 0.90 * st.droplets) * (0.35 + 0.65 * awake)) % BEAD_WRAP;
+      st.idlePh = (st.idlePh + dt * 0.50 * (1 - 0.65 * st.strain)) % IDLE_WRAP;
+      st.tremblePh = (st.tremblePh + dt * 22.0) % TREMBLE_WRAP;
     }
 
     const heatSplit = clamp01((st.heat - 0.38) / 0.34) * (1 - st.whiteHot * 0.75);
@@ -297,7 +311,7 @@ export default function createCreature(canvas) {
     st.splitAmt = clamp01(Math.max(st.dyad, heatSplit) + st.phaseSlouch * 0.85) * (1 - clamp01(st.extraFlowers * 0.75));
     st.throwAmt = clamp01(
       (0.62 * st.breath +
-        0.44 * st.droplets +
+        0.44 * st.droplets * st.awake +
         0.24 * st.heat * clamp01((st.veinGlow - 0.18) * 2.2) +
         0.85 * Math.max(0, st.flinch) +
         0.40 * st.whiteHot) *
@@ -312,6 +326,19 @@ export default function createCreature(canvas) {
       if (engine) {
         engine.render(st);
       } else if (gl && !realGl) {
+        gl.uniform1f(gl.getUniformLocation(null, "u_awake"), st.awake);
+        gl.uniform1f(gl.getUniformLocation(null, "u_sleepBreath"), st.sleepBreath);
+        gl.uniform1f(gl.getUniformLocation(null, "u_branchDepth"), st.branchDepth);
+        gl.uniform1f(gl.getUniformLocation(null, "u_extraFlowers"), st.extraFlowers);
+        gl.uniform1f(gl.getUniformLocation(null, "u_fieldGlow"), st.fieldGlow);
+        gl.uniform1f(gl.getUniformLocation(null, "u_splitAmt"), st.splitAmt);
+        gl.uniform1f(gl.getUniformLocation(null, "u_throwAmt"), st.throwAmt);
+        gl.uniform1f(gl.getUniformLocation(null, "u_flowPh"), st.flowPh);
+        gl.uniform1f(gl.getUniformLocation(null, "u_spiralPh"), st.spiralPh);
+        gl.uniform1f(gl.getUniformLocation(null, "u_beadPh"), st.beadPh);
+        gl.uniform1f(gl.getUniformLocation(null, "u_idlePh"), st.idlePh);
+        gl.uniform1f(gl.getUniformLocation(null, "u_tremblePh"), st.tremblePh);
+        gl.uniform1f(gl.getUniformLocation(null, "u_whiteHot"), st.whiteHot);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
       }
     },

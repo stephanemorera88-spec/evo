@@ -31,6 +31,10 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { BloomEffect, EffectComposer, EffectPass, Pass } from "postprocessing";
 
 const COMMON_GLSL = `
+float safeAtan(float y, float x) {
+  return (abs(x) + abs(y) > 1e-8) ? atan(y, x) : 0.0;
+}
+
 float hash31(vec3 p) {
   p = fract(p * 0.1031);
   p += dot(p, p.zyx + 31.32);
@@ -84,7 +88,7 @@ vec2 treeVeinField(vec2 rawP, vec2 center) {
 
   vec2 wd = d + warp * smoothstep(0.10, 0.42, length(d));
   float r = length(wd) + 1e-4;
-  float ang = atan(wd.y, wd.x);
+  float ang = safeAtan(wd.y, wd.x);
 
   // 10 integer root sectors -> lush connected Y-forking binary tree (10 -> 20 -> 40 -> 80 delicate tapering capillaries)
   float sector = ang * (10.0 / 6.2831853) + 0.24 * sin(r * 3.8);
@@ -119,7 +123,7 @@ vec2 treeVeinField(vec2 rawP, vec2 center) {
   float b2 = exp(-d2 / 0.0030) * env2;
   float b3 = exp(-d3 / 0.0019) * env3;
 
-  float dirMask = 0.32 + 0.84 * smoothstep(0.20, -0.32, d.y) + 0.36 * smoothstep(0.24, 0.72, abs(d.x));
+  float dirMask = 0.32 + 0.84 * (1.0 - smoothstep(-0.32, 0.20, d.y)) + 0.36 * smoothstep(0.24, 0.72, abs(d.x));
   float total = max(max(b0 * 1.32, b1 * 1.14), max(b2 * 0.96, b3 * 0.78)) * dirMask;
   float fineShare = clamp((b2 * 0.6 + b3 * 1.1) / (total + 0.04), 0.0, 1.0);
   return vec2(total, fineShare);
@@ -137,26 +141,29 @@ vec3 shadeBellyVeins(
 ) {
   vec2 cL = vec2(-splitOffset, 0.07);
   vec2 cR = vec2(splitOffset, 0.07);
-  // Partition left and right eye root trees smoothly across x = 0, plus an inverted-Y central nose-bridge root fan when split
-  vec2 vL = treeVeinField(p, cL);
-  vec2 vR = splitOffset > 0.02 ? treeVeinField(p, cR) : vL;
+  // Partition left and right eye root trees smoothly across x = 0, skipping inactive side evaluations outside [-0.08, 0.08]
   float sideBlend = splitOffset > 0.02 ? smoothstep(-0.08, 0.08, p.x) : 0.0;
+  vec2 vL = sideBlend < 1.0 ? treeVeinField(p, cL) : vec2(0.0);
+  vec2 vR = sideBlend > 0.0 ? treeVeinField(p, cR) : vL;
   float veins = mix(vL.x, vR.x, sideBlend);
   float fineShare = mix(vL.y, vR.y, sideBlend);
   if (splitOffset > 0.08 && p.y < 0.08) {
-    vec2 vBridge = treeVeinField(p, vec2(0.0, 0.02));
-    float bridgeMask = exp(-p.x * p.x * 5.2) * smoothstep(0.05, -0.08, p.y) * smoothstep(0.08, 0.24, splitOffset);
-    if (vBridge.x * bridgeMask > veins) {
-      veins = vBridge.x * bridgeMask;
-      fineShare = vBridge.y;
+    float bridgeMask = exp(-p.x * p.x * 5.2) * (1.0 - smoothstep(-0.08, 0.05, p.y)) * smoothstep(0.08, 0.24, splitOffset);
+    if (bridgeMask * 2.05 > veins) {
+      vec2 vBridge = treeVeinField(p, vec2(0.0, 0.02));
+      if (vBridge.x * bridgeMask > veins) {
+        veins = vBridge.x * bridgeMask;
+        fineShare = vBridge.y;
+      }
     }
   }
 
   float rMin = min(length(p - cL), length(p - cR));
-  float lfoSurge = exp(-pow((rMin - spinePulse.x * 1.12) / 0.16, 2.0)) * spinePulse.y;
+  float lfoDelta = (rMin - spinePulse.x * 1.12) / 0.16;
+  float lfoSurge = exp(-lfoDelta * lfoDelta) * spinePulse.y;
 
   // Cool palette (Clips 1 & 2): emerald-green & electric-cyan in central lower belly, warm amber on lateral/upper flanks
-  float centralBelly = exp(-p.x * p.x * 3.0) * smoothstep(0.04, -0.18, p.y);
+  float centralBelly = exp(-p.x * p.x * 3.0) * (1.0 - smoothstep(-0.18, 0.04, p.y));
   float cyanTipMix = clamp(fineShare * 0.68 + (1.0 - smoothstep(0.18, 0.48, rMin)) * 0.52, 0.0, 1.0);
   vec3 greenCyan = mix(vec3(0.06, 1.16, 0.44), vec3(0.08, 1.04, 1.36), cyanTipMix);
 
@@ -183,10 +190,8 @@ vec3 shadeBellyVeins(
 
 // 0. Surrounding Space Fractal Spiral & Pinnate Frost-Fern Field (Clip 5: pale frost-white ferns, spirals, buds & frost rings)
 const FIELD_VERT = `
-varying vec2 vUv;
 varying vec3 vWorldPos;
 void main() {
-  vUv = uv;
   vec4 wp = modelMatrix * vec4(position, 1.0);
   vWorldPos = wp.xyz;
   gl_Position = projectionMatrix * viewMatrix * wp;
@@ -201,8 +206,11 @@ uniform float u_flowPh;
 uniform float u_awakeGain;
 uniform vec2 u_resolution;
 
-varying vec2 vUv;
 varying vec3 vWorldPos;
+
+float safeAtan(float y, float x) {
+  return (abs(x) + abs(y) > 1e-8) ? atan(y, x) : 0.0;
+}
 
 void frostFernLayer(
   vec2 p,
@@ -222,7 +230,7 @@ void frostFernLayer(
   ) * (0.75 + 0.45 * frostWarp);
   vec2 ep = (p + curl) * vec2(0.60, 0.98);
   float r = length(ep) + 1e-4;
-  float ang = atan(ep.y, ep.x);
+  float ang = safeAtan(ep.y, ep.x);
 
   float spiralTwist = (0.42 + 0.38 * frostWarp) * log(r + 0.34)
                     + 0.18 * sin(r * 2.8 - flowPh * 0.18 + seedOff);
@@ -291,10 +299,10 @@ void main() {
   // Sweeping misty silver-teal logarithmic spiral plumes behind the pale frost-white ferns
   vec2 sp = p * vec2(0.62, 0.98);
   float sr = length(sp) + 1e-4;
-  float sang = atan(sp.y, sp.x);
+  float sang = safeAtan(sp.y, sp.x);
   float smokeWave1 = 0.5 + 0.5 * cos(sang * 5.0 + log(sr + 0.28) * (3.8 + 1.4 * u_frostWarp) - u_flowPh * 0.15);
   float smokeWave2 = 0.5 + 0.5 * sin(sang * 9.0 - log(sr + 0.38) * 4.8 + sin(p.x * 2.3 + p.y * 2.0) * 1.3);
-  float smoke = pow(smokeWave1, 2.2) * (0.42 + 0.58 * smokeWave2) * (1.0 - smoothstep(1.30, 2.25, sr));
+  float smoke = pow(max(0.0, smokeWave1), 2.2) * (0.42 + 0.58 * smokeWave2) * (1.0 - smoothstep(1.30, 2.25, sr));
 
   float fernA, tipA, budsA;
   float fernB, tipB, budsB;
@@ -344,7 +352,7 @@ void main() {
   vLocalPos = position;
   vec4 wp = modelMatrix * vec4(position, 1.0);
   vWorldPos = wp.xyz;
-  vNormalW = normalize(mat3(modelMatrix) * normal);
+  vNormalW = normalize(transpose(inverse(mat3(modelMatrix))) * normal);
   gl_Position = projectionMatrix * viewMatrix * wp;
 }
 `;
@@ -380,7 +388,7 @@ void main() {
   vec3 baseCol = mix(vec3(0.002, 0.003, 0.006), vec3(0.008, 0.008, 0.016), crag);
 
   // Starry mineral micro-sparkles deep in the side pockets (Clips 1 & 2)
-  float spark = pow(noise3(vLocalPos * 42.0 + V * 1.2), 18.0) * smoothstep(0.36, 0.86, abs(vLocalPos.x));
+  float spark = pow(max(0.0, noise3(vLocalPos * 42.0 + V * 1.2)), 18.0) * smoothstep(0.36, 0.86, abs(vLocalPos.x));
   baseCol += mix(vec3(0.36, 0.92, 1.18), vec3(1.15, 0.28, 0.10), u_heat) * spark * 2.8;
 
   // Clear-glass internal crystalline caustics ONLY when u_chrome is low (albedo.jpg clear liquid glass end)
@@ -431,7 +439,6 @@ uniform float u_heat;
 uniform float u_crystals;
 uniform float u_partType;
 
-varying vec3 vLocalPos;
 varying vec3 vRawPos;
 varying vec3 vWorldPos;
 varying vec3 vNormalW;
@@ -453,20 +460,20 @@ void main() {
 
     float hotTwist = u_spiral * smoothstep(0.15, 0.55, u_heat);
     if (hotTwist > 0.001 && r > 0.001) {
-      float ang = hotTwist * (3.6 * r * u_spinDir) + u_spiralPh * u_spinDir * hotTwist * 0.5;
+      float ang = hotTwist * (3.6 * r * u_spinDir) + u_spiralPh * 0.5 * u_spinDir;
       float ca = cos(ang);
       float sa = sin(ang);
-      p.xy = vec2(p.x * ca - p.y * sa, p.x * sa + p.y * ca);
+      vec2 twisted = vec2(p.x * ca - p.y * sa, p.x * sa + p.y * ca);
+      p.xy = mix(p.xy, twisted, hotTwist);
     }
   }
 
   float openScale = 0.74 + 0.28 * u_eyeOpen;
   p.xy *= openScale;
 
-  vLocalPos = p;
   vec4 wp = modelMatrix * vec4(p, 1.0);
   vWorldPos = wp.xyz;
-  vNormalW = normalize(mat3(modelMatrix) * normal);
+  vNormalW = normalize(transpose(inverse(mat3(modelMatrix))) * normal);
   gl_Position = projectionMatrix * viewMatrix * wp;
 }
 `;
@@ -484,7 +491,6 @@ uniform float u_partType;
 uniform float u_mudFog;
 uniform float u_eyeAwakeGain;
 
-varying vec3 vLocalPos;
 varying vec3 vRawPos;
 varying vec3 vWorldPos;
 varying vec3 vNormalW;
@@ -496,13 +502,13 @@ void main() {
   vec3 N = normalize(vNormalW);
   vec3 V = normalize(cameraPosition - vWorldPos);
   float ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
-  float fres = pow(1.0 - ndotv, 2.4);
+  float fres = pow(max(0.0, 1.0 - ndotv), 2.4);
 
   // Part 3: Sharp Radial Magma Starburst Rays (transient whiteHot hit only — never floods steady-state)
   if (u_partType > 2.5) {
     float rStar = clamp(length(vRawPos.xy) / 0.72, 0.0, 1.0);
-    float aStar = atan(vRawPos.y, vRawPos.x);
-    float spokes = 0.35 + 0.65 * pow(0.5 + 0.5 * cos(aStar * 12.0), 4.0);
+    float aStar = safeAtan(vRawPos.y, vRawPos.x);
+    float spokes = 0.35 + 0.65 * pow(max(0.0, 0.5 + 0.5 * cos(aStar * 12.0)), 4.0);
     float rayFade = pow(max(0.0, 1.0 - rStar), 2.8) * spokes + exp(-rStar * rStar * 14.0) * 0.75;
     vec3 rayCol = vec3(2.45, 1.48, 0.72) * rayFade * u_whiteHot * 1.45;
     vec3 col = applyMudAndAwake(rayCol, vWorldPos, u_mudFog, u_eyeAwakeGain);
@@ -543,7 +549,7 @@ void main() {
   }
 
   float r = vRadial;
-  float ang = atan(vRawPos.y, vRawPos.x);
+  float ang = safeAtan(vRawPos.y, vRawPos.x);
 
   // Cool Sacred-Geometry Mandala Flower (Clips 1, 2, 4):
   // Inner electric ice-cyan corona (r = 0.16..0.36) -> royal cobalt-sapphire mid-ring (0.34..0.60) -> amethyst-violet outer lotus (0.56..1.0)
@@ -552,9 +558,12 @@ void main() {
   float lotusArcC = abs(sin(12.0 * ang));
   float filigreeA = pow(max(0.0, 1.0 - lotusArcA), 9.0);
   float filigreeB = pow(max(0.0, 1.0 - lotusArcB), 9.0);
-  float ringInner = exp(-pow((r - 0.33) / 0.028, 2.0));
-  float ringMid = exp(-pow((r - 0.56) / 0.030, 2.0));
-  float ringOuter = exp(-pow((r - 0.82) / 0.026, 2.0));
+  float drInner = (r - 0.33) / 0.028;
+  float drMid = (r - 0.56) / 0.030;
+  float drOuter = (r - 0.82) / 0.026;
+  float ringInner = exp(-drInner * drInner);
+  float ringMid = exp(-drMid * drMid);
+  float ringOuter = exp(-drOuter * drOuter);
   float mandalaLines = clamp((filigreeA + filigreeB) * 0.88 + (ringInner * 0.85 + ringMid * 0.62 + ringOuter * 0.52), 0.0, 1.45)
                      * smoothstep(0.16, 0.28, r) * (1.0 - smoothstep(0.90, 0.995, r));
 
@@ -568,7 +577,7 @@ void main() {
 
   // Carve 12 pointed star-lotus petal silhouettes against deep midnight-indigo on the outer dome (Clips 1, 2, 4)
   float outerStarMask = u_partType < 0.5
-    ? mix(1.0, 0.22 + 0.78 * pow(0.5 + 0.5 * cos(12.0 * ang), 1.5), smoothstep(0.52, 0.78, r))
+    ? mix(1.0, 0.22 + 0.78 * pow(max(0.0, 0.5 + 0.5 * cos(12.0 * ang)), 1.5), smoothstep(0.52, 0.78, r))
     : 1.0;
 
   vec3 deepJewel = vec3(0.012, 0.045, 0.16) * (1.0 - violetZone)
@@ -598,7 +607,8 @@ void main() {
   float corona1 = pow(max(0.0, 1.0 - abs(sin(ang * 10.0 + sin(r * 16.0) * 0.50))), 8.0);
   float corona2 = pow(max(0.0, 1.0 - abs(sin(ang * 20.0 - cos(r * 13.0) * 0.40))), 12.0);
   float sunSpokes = (corona1 * 0.92 + corona2 * 0.58) * smoothstep(0.15, 0.28, r) * (1.0 - smoothstep(0.64, 0.78, r));
-  float discOuterRing = exp(-pow((r - 0.68) / 0.048, 2.0));
+  float drDisc = (r - 0.68) / 0.048;
+  float discOuterRing = exp(-drDisc * drDisc);
   float discInnerSolar = exp(-r * r * 30.0);
 
   vec3 hotDisc = mix(vec3(0.10, 0.004, 0.006), vec3(0.38, 0.012, 0.010), smoothstep(0.18, 0.68, r));
@@ -610,11 +620,12 @@ void main() {
   // Hot Mode B (Clip 5, high u_spiral): Deep Dark-Centered Counter-Rotating Logarithmic Magma Spirals
   float logR = log(r + 0.055);
   float spAng = ang * 6.0 - logR * 8.2 * u_spinDir - u_spiralPh * 2.2 * u_spinDir;
-  float blade = pow(0.5 + 0.5 * cos(spAng), 3.8);
-  float bladeCrest = pow(0.5 + 0.5 * cos(spAng - 0.22), 9.0);
+  float blade = pow(max(0.0, 0.5 + 0.5 * cos(spAng)), 3.8);
+  float bladeCrest = pow(max(0.0, 0.5 + 0.5 * cos(spAng - 0.22)), 9.0);
   float darkVortexHole = smoothstep(0.17, 0.36, r);
   float spiralWindow = darkVortexHole * (1.0 - smoothstep(0.68, 0.79, r));
-  float vortexOuterRing = exp(-pow((r - 0.74) / 0.048, 2.0));
+  float drVortex = (r - 0.74) / 0.048;
+  float vortexOuterRing = exp(-drVortex * drVortex);
 
   vec3 hotVortex = vec3(0.012, 0.002, 0.003);
   hotVortex += vec3(0.24, 0.012, 0.008) * spiralWindow * 0.45;
@@ -632,7 +643,7 @@ void main() {
     float edgeCatch = clamp(length(fwidth(vNormalW)) * 1.45, 0.0, 1.0);
     vec3 coolEdge = mix(vec3(0.45, 0.95, 1.52), vec3(0.98, 0.74, 1.48), smoothstep(0.32, 0.76, r));
     vec3 edgeCol = mix(coolEdge, vec3(1.85, 0.45, 0.14), u_heat);
-    col = col * (0.54 + 0.64 * fres) + edgeCol * (edgeCatch * 0.68 + pow(fres, 1.8) * 0.50);
+    col = col * (0.54 + 0.64 * fres) + edgeCol * (edgeCatch * 0.68 + pow(max(0.0, fres), 1.8) * 0.50);
   } else {
     col *= bezelVignette;
   }
@@ -665,7 +676,7 @@ void main() {
   vCoreDist = length(position.xz) / 0.095;
   vec4 wp = modelMatrix * vec4(position, 1.0);
   vWorldPos = wp.xyz;
-  vNormalW = normalize(mat3(modelMatrix) * normal);
+  vNormalW = normalize(transpose(inverse(mat3(modelMatrix))) * normal);
   vViewNormal = normalize(normalMatrix * normal);
   gl_Position = projectionMatrix * viewMatrix * wp;
 }
@@ -696,7 +707,7 @@ void main() {
   vec3 N = normalize(vNormalW + vec3(0.0, stria, 0.0) + (noise3(vLocalPos * 18.0) - 0.5) * 0.045);
   vec3 V = normalize(cameraPosition - vWorldPos);
   float ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
-  float fres = pow(1.0 - ndotv, 2.8);
+  float fres = pow(max(0.0, 1.0 - ndotv), 2.8);
 
   float ridgeCatch = smoothstep(0.10, 0.44, length(fwidth(vNormalW)) * 1.55);
 
@@ -724,7 +735,7 @@ void main() {
   vec3 absorb = mix(vec3(1.65, 2.85, 0.52), vec3(0.76, 5.20, 4.90), heatJewel);
   vec3 transmit = exp(-pathLen * absorb);
 
-  float facetContrast = 0.22 + 0.92 * pow(1.0 - ndotv, 1.45);
+  float facetContrast = 0.22 + 0.92 * pow(max(0.0, 1.0 - ndotv), 1.45);
   vec3 coolRootGlow = vec3(0.10, 0.65, 0.96) * exp(-vTipFactor * 3.8);
   vec3 coolInnerLight = mix(vec3(0.44, 0.11, 0.94), vec3(0.68, 0.30, 1.12), vTipFactor)
                       * (innerCore * 0.26 * facetContrast + innerCleavage * 0.96);
@@ -738,7 +749,8 @@ void main() {
                  * (0.44 + 0.64 * u_crystals);
 
   vec3 R = reflect(-V, N);
-  float envBand = exp(-pow((R.y - 0.24 + 0.18 * R.x) / 0.11, 2.0)) * 0.58
+  float envBandD = (R.y - 0.24 + 0.18 * R.x) / 0.11;
+  float envBand = exp(-envBandD * envBandD) * 0.58
                 + pow(max(0.0, dot(R, normalize(vec3(-0.35, 0.86, 0.38)))), 18.0) * 0.78;
 
   vec3 L1 = normalize(vec3(-0.48, 0.82, 0.58));
@@ -757,12 +769,13 @@ void main() {
            + specTint * (spec1 * 1.60 + spec2 * 0.72);
 
   float s = dot(vWorldPos, normalize(vec3(0.74, 0.58, 0.12)));
-  float pulse = exp(-pow((s - mix(-1.2, 1.25, u_spinePulse.x)) / 0.28, 2.0)) * u_spinePulse.y;
+  float pulseD = (s - mix(-1.2, 1.25, u_spinePulse.x)) / 0.28;
+  float pulse = exp(-pulseD * pulseD) * u_spinePulse.y;
   col += mix(vec3(0.38, 0.78, 1.18), vec3(1.20, 0.10, 0.06), heatJewel) * pulse * 0.65;
 
   float strainShimmer = smoothstep(0.45, 0.95, u_strain);
   if (strainShimmer > 0.005) {
-    col += mix(vec3(0.75, 0.75, 1.05), vec3(1.2, 0.20, 0.16), heatJewel) * pow(noise3(vWorldPos * 26.0), 6.0) * strainShimmer * 0.55;
+    col += mix(vec3(0.75, 0.75, 1.05), vec3(1.2, 0.20, 0.16), heatJewel) * pow(max(0.0, noise3(vWorldPos * 26.0)), 6.0) * strainShimmer * 0.55;
   }
 
   col += vec3(1.25, 0.65, 0.35) * u_whiteHot * 0.38 * vTipFactor;
@@ -801,14 +814,14 @@ void main() {
     pos.z += (browWave * 0.65 + lobeWave) * smoothstep(-0.15, 0.25, pos.z);
   }
 
-  float ph1 = pos.x * 2.9 - pos.y * 2.5 + pos.z * 1.9 - u_flowPh * 1.25;
-  float ph2 = pos.x * 5.2 + pos.y * 4.1 - pos.z * 3.1 + u_flowPh * 1.75;
-  float ph3 = pos.x * 1.9 + pos.y * 3.4 - pos.z * 1.5 - u_flowPh * 0.82;
-  float disp = sin(ph1) * amp + cos(ph2) * (amp * 0.36) + sin(ph3) * (amp * 0.48);
-
-  vec3 displaced = pos + normal * disp;
+  vec3 displaced = pos;
   vec3 pertNormal = normal;
   if (amp > 0.0001) {
+    float ph1 = pos.x * 2.9 - pos.y * 2.5 + pos.z * 1.9 - u_flowPh * 1.25;
+    float ph2 = pos.x * 5.2 + pos.y * 4.1 - pos.z * 3.1 + u_flowPh * 1.75;
+    float ph3 = pos.x * 1.9 + pos.y * 3.4 - pos.z * 1.5 - u_flowPh * 0.82;
+    float disp = sin(ph1) * amp + cos(ph2) * (amp * 0.36) + sin(ph3) * (amp * 0.48);
+    displaced = pos + normal * disp;
     vec3 grad = vec3(
       cos(ph1) * 2.9 * amp - sin(ph2) * 5.2 * amp * 0.36 + cos(ph3) * 1.9 * amp * 0.48,
       -cos(ph1) * 2.5 * amp - sin(ph2) * 4.1 * amp * 0.36 + cos(ph3) * 3.4 * amp * 0.48,
@@ -868,8 +881,10 @@ ${VEIN_GLSL}
 vec3 sampleStudioEnv(vec3 R, float heat, float harmony, float rough) {
   float sharp = 1.0 - 0.38 * rough;
   float topSoftbox = pow(max(0.0, dot(R, normalize(vec3(-0.22, 0.88, 0.42)))), mix(20.0, 9.0, rough));
-  float upperStrip = exp(-pow((R.y - 0.28 + 0.16 * R.x) / mix(0.062, 0.13, rough), 2.0)) * smoothstep(-0.25, 0.65, R.z);
-  float lowerStrip = exp(-pow((R.y + 0.44 - 0.18 * R.x) / mix(0.078, 0.16, rough), 2.0)) * smoothstep(-0.30, 0.60, R.z);
+  float upD = (R.y - 0.28 + 0.16 * R.x) / mix(0.062, 0.13, rough);
+  float loD = (R.y + 0.44 - 0.18 * R.x) / mix(0.078, 0.16, rough);
+  float upperStrip = exp(-upD * upD) * smoothstep(-0.25, 0.65, R.z);
+  float lowerStrip = exp(-loD * loD) * smoothstep(-0.30, 0.60, R.z);
   float leftWarm = pow(max(0.0, dot(R, normalize(vec3(-0.82, -0.18, 0.54)))), 9.0);
   float rightCool = pow(max(0.0, dot(R, normalize(vec3(0.76, 0.52, 0.38)))), 8.0);
 
@@ -910,7 +925,8 @@ void main() {
   }
 
   float ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
-  float fresnel = pow(1.0 - ndotv, 2.8);
+  float oneMinusNdotV = max(0.0, 1.0 - ndotv);
+  float fresnel = pow(oneMinusNdotV, 2.8);
   vec3 R = reflect(-V, N);
   float rough = u_isArc > 0.5
     ? 0.018
@@ -947,8 +963,8 @@ void main() {
       vec3 hotMeniscus = mix(vec3(1.38, 0.06, 0.05), vec3(1.58, 0.88, 0.24), u_fieldGlow * 0.74);
 
       vec3 arcTransmit = mix(vec3(1.04), rubyAbsorb, hotDrop);
-      vec3 arcDepth = mix(vec3(0.03, 0.06, 0.11), hotBodyDepth, hotDrop) * (0.34 + 0.52 * (1.0 - ndotv));
-      vec3 arcRim = mix(vec3(0.92, 1.06, 1.28), hotMeniscus, hotDrop) * pow(1.0 - ndotv, 2.0) * 1.18;
+      vec3 arcDepth = mix(vec3(0.03, 0.06, 0.11), hotBodyDepth, hotDrop) * (0.34 + 0.52 * oneMinusNdotV);
+      vec3 arcRim = mix(vec3(0.92, 1.06, 1.28), hotMeniscus, hotDrop) * (oneMinusNdotV * oneMinusNdotV) * 1.18;
 
       clearLiquidCol = refracted * arcTransmit
                      + arcDepth
@@ -968,7 +984,7 @@ void main() {
       vec3 glassRim = mix(glassRimCool, glassRimHot, u_heat);
 
       clearLiquidCol = refracted * (1.08 - 0.35 * u_mudFog)
-                     + glassRim * (0.04 + 0.82 * pow(1.0 - ndotv, 2.3))
+                     + glassRim * (0.04 + 0.82 * pow(oneMinusNdotV, 2.3))
                      + studioRefl * (0.26 + 0.86 * fresnel)
                      + directSpec * 1.28;
     }
@@ -979,7 +995,7 @@ void main() {
   vec3 irid = mix(
     vec3(0.76, 0.94, 1.12),
     vec3(1.04, 0.82, 1.16),
-    0.5 + 0.5 * cos((1.0 - ndotv) * 4.8 + vWorldPos.x * 1.4)
+    0.5 + 0.5 * cos(oneMinusNdotV * 4.8 + vWorldPos.x * 1.4)
   );
   float iridAmt = (0.16 + 0.24 * max(0.0, u_harmony - 0.35)) * (1.0 - 0.92 * hotObsidian);
   vec3 coolMetalTint = mix(vec3(0.92, 0.96, 1.04), irid, iridAmt);
@@ -988,8 +1004,8 @@ void main() {
   vec3 metalTint = mix(coolMetalTint, vec3(0.88, 0.92, 1.00), hotObsidian);
 
   vec3 silhouetteRim = mix(
-    vec3(0.30, 0.42, 0.58) * pow(1.0 - ndotv, 2.3),
-    vec3(0.82, 0.04, 0.03) * pow(1.0 - ndotv, 4.2),
+    vec3(0.30, 0.42, 0.58) * pow(oneMinusNdotV, 2.3),
+    vec3(0.82, 0.04, 0.03) * pow(oneMinusNdotV, 4.2),
     hotObsidian
   ) * (0.55 + 0.35 * u_heartbeat + 0.85 * u_whiteHot);
 
@@ -1000,8 +1016,8 @@ void main() {
   // Coral filigree boughs & terminal beads gleam like sculpted liquid quicksilver with dark 3D tube centers (Clip 4)
   if (u_isCoral > 0.5) {
     vec3 coralIrid = mix(vec3(0.82, 0.90, 1.14), vec3(0.98, 0.80, 1.18), 0.5 + 0.5 * sin(vWorldPos.x * 2.2 + vWorldPos.y * 2.4));
-    vec3 coralRim = mix(vec3(0.72, 0.84, 1.18), vec3(1.45, 0.18, 0.08), u_heat) * pow(1.0 - ndotv, 1.8);
-    float coreContrast = 0.24 + 0.96 * pow(1.0 - ndotv, 1.4);
+    vec3 coralRim = mix(vec3(0.72, 0.84, 1.18), vec3(1.45, 0.18, 0.08), u_heat) * pow(oneMinusNdotV, 1.8);
+    float coreContrast = 0.24 + 0.96 * pow(oneMinusNdotV, 1.4);
     chromeCol = studioRefl * mix(coralIrid, vec3(0.84, 0.88, 0.98), u_heat) * (0.50 + 0.98 * coreContrast)
               + coralRim * 0.94
               + directSpec * 1.40;
@@ -1018,13 +1034,14 @@ void main() {
     float rEyeMin = min(length(vp - cL), length(vp - cR));
     float socketClear = smoothstep(0.24, 0.34, rEyeMin);
 
-    float centralBellyBasin = exp(-pow(vLocalPos.x / 0.56, 2.0))
-                            * smoothstep(0.02, -0.13, vLocalPos.y)
-                            * (1.0 - smoothstep(-0.40, -0.60, vLocalPos.y));
+    float bellyX = vLocalPos.x / 0.56;
+    float centralBellyBasin = exp(-bellyX * bellyX)
+                            * (1.0 - smoothstep(-0.13, 0.02, vLocalPos.y))
+                            * smoothstep(-0.60, -0.40, vLocalPos.y);
     float frostFlankCapillaries = u_fieldGlow * 0.65
                                 * smoothstep(0.38, 0.72, abs(vLocalPos.x))
                                 * (1.0 - smoothstep(0.08, 0.28, vLocalPos.y))
-                                * (1.0 - smoothstep(-0.36, -0.56, vLocalPos.y));
+                                * smoothstep(-0.56, -0.36, vLocalPos.y);
     float basinMask = clamp(centralBellyBasin + frostFlankCapillaries, 0.0, 1.0)
                     * smoothstep(-0.10, 0.08, vLocalPos.z);
 
@@ -1048,13 +1065,14 @@ void main() {
 
   // Travelling diagonal LFO light wave
   float spineCoord = dot(vWorldPos, normalize(vec3(0.76, 0.54, 0.12)));
-  float spineBand = exp(-pow((spineCoord - mix(-1.25, 1.25, u_spinePulse.x)) / 0.28, 2.0)) * u_spinePulse.y;
+  float spineD = (spineCoord - mix(-1.25, 1.25, u_spinePulse.x)) / 0.28;
+  float spineBand = exp(-spineD * spineD) * u_spinePulse.y;
   col += mix(vec3(0.38, 0.94, 1.35), vec3(1.65, 0.36, 0.08), u_heat) * spineBand * (0.48 + 0.45 * fresnel);
 
   // Flaw: high-strain surface tension shimmer
   float strainShimmer = smoothstep(0.45, 0.95, u_strain);
   if (strainShimmer > 0.005 && u_isArc < 0.5) {
-    float shim = pow(noise3(vWorldPos * 28.0), 5.0) * fresnel;
+    float shim = pow(max(0.0, noise3(vWorldPos * 28.0)), 5.0) * fresnel;
     col += mix(vec3(0.85, 0.95, 1.25), vec3(1.6, 0.55, 0.25), u_heat) * shim * strainShimmer * 1.1;
   }
 
@@ -1329,13 +1347,14 @@ function generateCoralTree() {
 }
 
 class ContinuumScenePass extends Pass {
-  constructor(scene, camera, interiorTarget, refractiveShells) {
+  constructor(scene, camera, interiorTarget, refractiveShells, resolutionUniform) {
     super("ContinuumScenePass");
     this.needsSwap = false;
     this.scene = scene;
     this.camera = camera;
     this.interiorTarget = interiorTarget;
     this.refractiveShells = refractiveShells;
+    this.resolutionUniform = resolutionUniform;
     this._savedVis = [];
   }
 
@@ -1346,6 +1365,7 @@ class ContinuumScenePass extends Pass {
       this.refractiveShells[i].visible = false;
     }
 
+    this.resolutionUniform.value.set(this.interiorTarget.width, this.interiorTarget.height);
     renderer.setRenderTarget(this.interiorTarget);
     renderer.setClearColor(0x000000, 1);
     renderer.clear(true, true, false);
@@ -1355,6 +1375,7 @@ class ContinuumScenePass extends Pass {
       this.refractiveShells[i].visible = this._savedVis[i];
     }
 
+    this.resolutionUniform.value.set(inputBuffer.width, inputBuffer.height);
     renderer.setRenderTarget(inputBuffer);
     renderer.setClearColor(0x000000, 1);
     renderer.clear(true, true, false);
@@ -1614,7 +1635,7 @@ export function createAlive3DEngine(gl, canvas, glbUrl) {
     depthBuffer: true,
     multisampling: 0,
   });
-  const scenePass = new ContinuumScenePass(scene, camera, interiorTarget, refractiveShells);
+  const scenePass = new ContinuumScenePass(scene, camera, interiorTarget, refractiveShells, u.u_resolution);
   const bloom = new BloomEffect({
     mipmapBlur: true,
     luminanceThreshold: 0.78,
@@ -1628,14 +1649,25 @@ export function createAlive3DEngine(gl, canvas, glbUrl) {
   let disposed = false;
   let width = 0;
   let height = 0;
+  const abortCtrl = new AbortController();
 
   const tmpMat = new Matrix4();
   const tmpPos = new Vector3();
   const tmpScale = new Vector3();
   const idQuat = new Quaternion();
-  const zeroMat = new Matrix4().makeScale(0, 0, 0);
 
-  fetch(glbUrl)
+  const disposeMaterial = (mat) => {
+    if (!mat) return;
+    if (Array.isArray(mat)) {
+      for (const m of mat) {
+        if (m && typeof m.dispose === "function") m.dispose();
+      }
+    } else if (typeof mat.dispose === "function") {
+      mat.dispose();
+    }
+  };
+
+  fetch(glbUrl, { signal: abortCtrl.signal })
     .then((res) => {
       if (!res.ok) throw new Error(`HTTP ${res.status} loading organism.glb`);
       return res.arrayBuffer();
@@ -1647,11 +1679,18 @@ export function createAlive3DEngine(gl, canvas, glbUrl) {
         })
     )
     .then((gltf) => {
-      if (disposed) return;
       const nodes = [];
       gltf.scene.traverse((child) => {
         if (child instanceof Mesh) nodes.push(child);
       });
+
+      if (disposed) {
+        for (const mesh of nodes) {
+          if (mesh.geometry) mesh.geometry.dispose();
+          disposeMaterial(mesh.material);
+        }
+        return;
+      }
 
       organismGroup.add(parts.flowerLeft);
       organismGroup.add(parts.flowerRight);
@@ -1665,6 +1704,7 @@ export function createAlive3DEngine(gl, canvas, glbUrl) {
 
       for (const mesh of nodes) {
         ownedGeometries.add(mesh.geometry);
+        disposeMaterial(mesh.material);
         const name = mesh.name;
         const basePos = mesh.position.clone();
         const baseScale = mesh.scale.clone();
@@ -1789,7 +1829,9 @@ export function createAlive3DEngine(gl, canvas, glbUrl) {
       parts.loaded = true;
     })
     .catch((err) => {
-      if (!disposed) console.warn("alive-3d: could not load organism.glb", err);
+      if (!disposed && err?.name !== "AbortError") {
+        console.warn("alive-3d: could not load organism.glb", err);
+      }
     });
 
   return {
@@ -1907,7 +1949,7 @@ export function createAlive3DEngine(gl, canvas, glbUrl) {
         parts.flowerRight.visible = false;
       } else {
         parts.flowerRight.visible = true;
-        const budScale = Math.min(1.0, (state.splitAmt - 0.06) / 0.20);
+        const budScale = Math.max(0.01, Math.min(1.0, (state.splitAmt - 0.06) / 0.20));
         parts.flowerRight.position.set(splitOffset, eyePosY, 0.20 - 0.015 * (1.0 - budScale));
         parts.flowerRight.scale.setScalar(flowerScale * eyeVisScale * budScale);
         parts.flowerRight.rotation.set(gazeX, gazeY, 0);
@@ -1950,38 +1992,40 @@ export function createAlive3DEngine(gl, canvas, glbUrl) {
         coralBranchInst.visible = false;
         coralBeadInst.visible = false;
       } else {
-        coralBranchInst.visible = true;
-        coralBeadInst.visible = true;
         const latticeExpand = 1.0 + 0.16 * Math.max(0, state.branchDepth - 1.4);
+        let activeCoral = 0;
         for (let i = 0; i < coralSegments.length; i++) {
           const seg = coralSegments[i];
           const gAmt = Math.max(0, Math.min(1, state.branchDepth - seg.gen));
-          if (gAmt <= 0.02) {
-            coralBranchInst.setMatrixAt(i, zeroMat);
-            coralBeadInst.setMatrixAt(i, zeroMat);
+          if (gAmt <= 0.02) continue;
+          if (seg.parentIdx < 0) {
+            const sway = 0.016 * Math.sin(state.flowPh + seg.phase);
+            const rootFollow = seg.gen === 0 ? 0.72 + 0.28 * bodyScale : 1.0;
+            tmpPos.set(seg.rootPos.x * rootFollow, seg.rootPos.y * rootFollow + sway, seg.rootPos.z);
           } else {
-            if (seg.parentIdx < 0) {
-              const sway = 0.016 * Math.sin(state.flowPh + seg.phase);
-              const rootFollow = seg.gen === 0 ? 0.72 + 0.28 * bodyScale : 1.0;
-              tmpPos.set(seg.rootPos.x * rootFollow, seg.rootPos.y * rootFollow + sway, seg.rootPos.z);
-            } else {
-              tmpPos.copy(coralSegments[seg.parentIdx].curTip);
-            }
-            const curLen = seg.len * gAmt * latticeExpand;
-            const xzScale = curLen * seg.plump * (0.55 + 0.45 * gAmt);
-            tmpScale.set(xzScale, curLen, xzScale);
-            tmpMat.compose(tmpPos, seg.quat, tmpScale);
-            coralBranchInst.setMatrixAt(i, tmpMat);
-
-            seg.curTip.copy(tmpPos).addScaledVector(seg.dir, curLen);
-            const beadR = xzScale * 0.112 * seg.beadMul;
-            tmpScale.set(beadR, beadR, beadR);
-            tmpMat.compose(seg.curTip, seg.quat, tmpScale);
-            coralBeadInst.setMatrixAt(i, tmpMat);
+            tmpPos.copy(coralSegments[seg.parentIdx].curTip);
           }
+          const curLen = seg.len * gAmt * latticeExpand;
+          const xzScale = curLen * seg.plump * (0.55 + 0.45 * gAmt);
+          tmpScale.set(xzScale, curLen, xzScale);
+          tmpMat.compose(tmpPos, seg.quat, tmpScale);
+          coralBranchInst.setMatrixAt(activeCoral, tmpMat);
+
+          seg.curTip.copy(tmpPos).addScaledVector(seg.dir, curLen);
+          const beadR = xzScale * 0.112 * seg.beadMul;
+          tmpScale.set(beadR, beadR, beadR);
+          tmpMat.compose(seg.curTip, seg.quat, tmpScale);
+          coralBeadInst.setMatrixAt(activeCoral, tmpMat);
+          activeCoral++;
         }
-        coralBranchInst.instanceMatrix.needsUpdate = true;
-        coralBeadInst.instanceMatrix.needsUpdate = true;
+        coralBranchInst.count = activeCoral;
+        coralBeadInst.count = activeCoral;
+        coralBranchInst.visible = activeCoral > 0;
+        coralBeadInst.visible = activeCoral > 0;
+        if (activeCoral > 0) {
+          coralBranchInst.instanceMatrix.needsUpdate = true;
+          coralBeadInst.instanceMatrix.needsUpdate = true;
+        }
       }
 
       // 5. Refractive Beveled Amethyst / Blood-Ruby Quartz Crystal Bank
@@ -1998,23 +2042,25 @@ export function createAlive3DEngine(gl, canvas, glbUrl) {
         c.mesh.scale.set(crystalCoralScale, (1.0 + 0.26 * state.crystals) * crystalCoralScale, crystalCoralScale);
       }
 
-      // 6. Radial Pinched-Neck Teardrop Liquid Splash Plumes (tucked inside body below throwAmt = 0.22)
+      // 6. Radial Pinched-Neck Teardrop Liquid Splash Plumes (tucked inside body below effThrow = 0.18, smoothly emerging across 0.18..0.32)
       for (let i = 0; i < parts.arcs.length; i++) {
         const a = parts.arcs[i];
         const waveMod = 0.08 * Math.sin(state.flowPh * 1.15 + i * 1.73) * state.throwAmt;
         const effThrow = state.throwAmt + waveMod;
-        if (effThrow < 0.22) {
+        if (effThrow <= 0.18) {
           a.mesh.visible = false;
         } else {
           a.mesh.visible = true;
-          const stretch = Math.min(1.22, (effThrow - 0.22) / 0.66);
-          const rootShift = 0.08 * stretch;
+          const tEmerge = Math.min(1.0, (effThrow - 0.18) / 0.14);
+          const emerge = tEmerge * tEmerge * (3.0 - 2.0 * tEmerge);
+          const stretch = Math.max(0.0, Math.min(1.22, (effThrow - 0.22) / 0.66));
+          const rootShift = 0.08 * stretch - 0.22 * (1.0 - emerge);
           a.mesh.position.set(
             a.basePos.x + a.radialDir.x * rootShift,
             a.basePos.y + a.radialDir.y * rootShift,
             a.basePos.z + a.radialDir.z * rootShift
           );
-          a.mesh.scale.setScalar(0.45 + 0.72 * stretch);
+          a.mesh.scale.setScalar((0.45 + 0.72 * stretch) * emerge);
         }
       }
 
@@ -2053,6 +2099,10 @@ export function createAlive3DEngine(gl, canvas, glbUrl) {
     dispose() {
       if (disposed) return;
       disposed = true;
+      abortCtrl.abort();
+      coralBranchInst.dispose();
+      coralBeadInst.dispose();
+      if (parts.beadInst) parts.beadInst.dispose();
       for (const g of ownedGeometries) g.dispose();
       ownedGeometries.clear();
       for (const m of allMaterials) m.dispose();
