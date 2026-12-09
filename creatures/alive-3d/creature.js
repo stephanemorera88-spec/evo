@@ -37,9 +37,11 @@ export default function createCreature(canvas) {
     branchDepth: 0,
     extraFlowers: 0,
     fieldGlow: 0,
+    frostWarp: 0,
     eyeOpen: 0.54,
     breath: 0,
     wingSpan: 0,
+    dyad: 0,
     splitAmt: 0,
     spiral: 0,
     spiralPh: 0,
@@ -115,18 +117,27 @@ export default function createCreature(canvas) {
 
     const chromeTarget = clamp01(
       0.14 +
-        resonance * 0.85 +
+        resonance * 1.05 +
         squeeze * 0.65 +
-        Math.max(0, edge - 0.18) * 0.65 +
-        drive * 0.65 +
-        warp * 0.55 +
-        formant * 0.65 +
+        Math.max(0, edge - 0.30) * 0.55 +
+        drive * 1.15 +
+        warp * 0.65 +
+        formant * 0.75 +
         width * 0.45 +
-        spread * 0.65
+        spread * 0.65 +
+        Math.max(0, level - 0.08) * 1.15 * awake +
+        Math.min(0.28, Math.max(0, notes - 1) * 0.22) * awake
     );
     const heatTarget = drive ** 0.75;
-    const branchDepthTarget = clamp(warp * 3.4 + formant * 2.8 + Math.max(0, edge - 0.32) * 1.8, 0, 4) * awake;
-    const extraFlowersTarget = clamp(Math.max(notes - 1, (branchDepthTarget - 1.4) * 1.6), 0, 4) * awake;
+    const frostWarpTarget = warp * awake;
+    const frostTrigger = clamp01(clamp01((space - 0.40) / 0.42) + clamp01((warp - 0.35) / 0.45));
+    const hotFrostSuppress = 1 - 0.92 * heatTarget * frostTrigger;
+    const branchDepthTarget =
+      clamp(warp * 3.4 + formant * 2.8 + Math.max(0, edge - 0.58) * 2.2, 0, 4) * hotFrostSuppress * awake;
+    const coralMandala = clamp01((branchDepthTarget - 2.85) / 0.55) * (1 - clamp01((heatTarget - 0.45) / 0.35));
+    const chordCoralMandala = notes >= 3 ? clamp01((branchDepthTarget - 1.40) / 0.90) : 0;
+    const extraFlowersTarget = 4 * Math.max(coralMandala, chordCoralMandala) * awake;
+    const dyadTarget = (notes >= 2 ? 1 : 0) * awake;
 
     const heartSound = clamp01(Math.max(0.14 + 0.05 * Math.sin(time * 1.8), (b0 + b1) * 4.2));
     const heartDormant = 0.20 + 0.10 * Math.sin(time * 1.4);
@@ -145,7 +156,7 @@ export default function createCreature(canvas) {
     const dropletsTarget = space;
 
     const lfoAbs = lfoLead >= 0 ? clamp01(Math.abs(finite(lfo[lfoLead], 0))) : 0;
-    const spiralTarget = clamp01(warp * 0.90 + heatTarget * 0.78 + lfoAbs * 0.25) * awake;
+    const spiralTarget = clamp01(warp * 1.25 + lfoAbs * 0.45) * awake;
     const veinGlowTarget = clamp01(0.18 + (level * 2.2 + viscSound * 0.52 + drive * 0.75) * awake);
 
     const camTargetX = pointerInside ? (px * 2 - 1) * 0.34 : 0;
@@ -164,8 +175,10 @@ export default function createCreature(canvas) {
       st.chrome = chromeTarget;
       st.heat = heatTarget;
       st.skin = heatTarget;
+      st.frostWarp = frostWarpTarget;
       st.branchDepth = branchDepthTarget;
       st.extraFlowers = extraFlowersTarget;
+      st.dyad = dyadTarget;
       st.heartbeat = heartbeatTarget;
       st.viscosity = viscosityTarget;
       st.crystals = crystalsTarget;
@@ -181,7 +194,8 @@ export default function createCreature(canvas) {
       st.strain = strainRaw;
       st.harmony = harmonyTarget;
       st.eyeOpen = clamp01(0.54 + (0.22 * cutoff + 0.24 * st.breath + 0.14 * st.heartbeat) * awake);
-      st.whiteHot = clamp01((st.heat - 0.65) / 0.35) * clamp01(level * 2.6 + st.heartbeat * 0.45) * awake;
+      st.whiteHot =
+        clamp01((st.heat - 0.72) / 0.28) * clamp01(Math.max(0, level - 0.62) * 2.4) * awake;
       st.spinePos = lfoLead >= 0 ? clamp01(finite(lfoPhase[lfoLead], 0)) : 0;
       st.spineGlow = lfoLead >= 0 ? lfoAbs * awake : 0;
       heldPeak = peak;
@@ -194,8 +208,10 @@ export default function createCreature(canvas) {
       st.chrome += (chromeTarget - st.chrome) * e12;
       st.heat += (heatTarget - st.heat) * e14;
       st.skin = st.heat;
+      st.frostWarp += (frostWarpTarget - st.frostWarp) * e12;
       st.branchDepth += (branchDepthTarget - st.branchDepth) * e10;
       st.extraFlowers += (extraFlowersTarget - st.extraFlowers) * e14;
+      st.dyad += (dyadTarget - st.dyad) * e14;
       st.heartbeat += (heartbeatTarget - st.heartbeat) * e14;
       st.viscosity += (viscosityTarget - st.viscosity) * e14;
       st.crystals += (crystalsTarget - st.crystals) * e14;
@@ -212,10 +228,6 @@ export default function createCreature(canvas) {
 
       const eyeTarget = clamp01(0.54 + (0.22 * cutoff + 0.24 * st.breath + 0.14 * st.heartbeat) * awake);
       st.eyeOpen += (eyeTarget - st.eyeOpen) * e12;
-
-      const whiteHotTarget = clamp01((st.heat - 0.65) / 0.35) * clamp01(level * 2.6 + st.heartbeat * 0.45) * awake;
-      const whRate = whiteHotTarget > st.whiteHot ? 0.22 : 0.08;
-      st.whiteHot += (whiteHotTarget - st.whiteHot) * easeRate(whRate, step);
 
       const vgRate = veinGlowTarget > st.veinGlow ? 0.18 : 0.07;
       st.veinGlow += (veinGlowTarget - st.veinGlow) * easeRate(vgRate, step);
@@ -263,6 +275,13 @@ export default function createCreature(canvas) {
       }
       st.flinch = flinchPos;
 
+      const whiteHotTarget =
+        clamp01((st.heat - 0.72) / 0.28) *
+        clamp01(Math.max(0, st.flinch) * 1.15 + Math.max(0, level - 0.62) * 2.4) *
+        awake;
+      const whRate = whiteHotTarget > st.whiteHot ? 0.28 : 0.08;
+      st.whiteHot += (whiteHotTarget - st.whiteHot) * easeRate(whRate, step);
+
       const stiff = 1 - 0.55 * st.strain;
       st.flowPh = (st.flowPh + dt * (0.55 + 2.7 * st.viscosity) * (1 + 0.18 * st.breath) * stiff) % TWO_PI;
       st.spiralPh = (st.spiralPh + dt * (1.2 + 4.4 * st.spiral)) % TWO_PI;
@@ -271,11 +290,18 @@ export default function createCreature(canvas) {
       st.tremblePh = (st.tremblePh + dt * 22.0) % TWO_PI;
     }
 
-    const heatSplit = clamp01((st.heat - 0.45) / 0.55) * 0.84 * (1 - st.whiteHot * 0.65);
-    st.fieldGlow = clamp01(st.droplets * 1.15 + (st.branchDepth / 4.0) * 0.55);
-    st.splitAmt = clamp01(st.wingSpan * 0.96 + st.phaseSlouch * 0.85 + heatSplit) * (1 - clamp01(st.extraFlowers * 0.5));
+    const heatSplit = clamp01((st.heat - 0.38) / 0.34) * (1 - st.whiteHot * 0.75);
+    const spaceFrost = clamp01((st.droplets - 0.40) / 0.42);
+    const hotWarpFrost = st.heat * clamp01((st.frostWarp - 0.35) / 0.45) * 0.95;
+    st.fieldGlow = clamp01(spaceFrost + hotWarpFrost) * (0.45 + 0.55 * awake);
+    st.splitAmt = clamp01(Math.max(st.dyad, heatSplit) + st.phaseSlouch * 0.85) * (1 - clamp01(st.extraFlowers * 0.75));
     st.throwAmt = clamp01(
-      0.55 * st.breath + 0.42 * st.droplets + 0.82 * Math.max(0, st.flinch) + 0.38 * st.whiteHot
+      (0.62 * st.breath +
+        0.44 * st.droplets +
+        0.24 * st.heat * clamp01((st.veinGlow - 0.18) * 2.2) +
+        0.85 * Math.max(0, st.flinch) +
+        0.40 * st.whiteHot) *
+        (1 - clamp01((st.branchDepth - 1.8) / 1.4))
     );
   }
 
