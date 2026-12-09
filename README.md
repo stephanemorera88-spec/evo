@@ -44,6 +44,10 @@ The validator answers "not built yet" for anything outside that list. Test resul
 
 A DAW or hardware controller reaches nine host parameters, the eight macros and the master level. A new instance gives every macro a job and a name.
 
+## Planned
+
+Live performance with a MIDI controller is the next goal. Today EVO plays notes from MIDI, and a controller reaches the eight macros and the master level through the host. Playing a full set from hardware is planned and not built yet.
+
 ## The creatures
 
 - `alive-forms` plays footage of a glass organism in twenty-five states and lets the sound pick the state. A held chord splits its eye into twin mandala flowers, warp grows a chrome coral lattice, and drive turns the body black with red cores.
