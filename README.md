@@ -10,6 +10,19 @@ The Analog Console button switches to a knob view of the same patch.
 
 ![The Analog Console view, with three oscillators, a filter, the eight macros, an envelope and an LFO](docs/evo-analog-console.jpg)
 
+## Drag the creature
+
+The creature watches your cursor. Move the pointer over it and the body leans toward you, and on `alive-3d` the eyes turn to follow.
+
+Click and drag on the creature and the sound changes as you move. Each part of the body has two controls, one for dragging up and down and one for dragging side to side. A label at the top of the window names the control and its value while you drag. A plain click changes nothing, and each drag is one undo step.
+
+| Where you drag | Up and down | Side to side |
+|---|---|---|
+| Crown, the top of the creature | filter 1 cutoff | filter 1 resonance and drive |
+| Core, the eye | analog warmth | analog drift |
+| Wings, the body left and right of the eye | oscillator A warp amount | oscillator A unison width and detune |
+| Halo, the space around the body | the mix of the frequency shifter, reverb or delay in the patch, or the filter cutoff when it has none | LFO 1 rate |
+
 ## What works today
 
 On 2026-12-09 the schema generator printed this line about the engine.
