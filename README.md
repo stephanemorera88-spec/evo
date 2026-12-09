@@ -2,9 +2,9 @@
 
 EVO is a synthesizer plugin for macOS, built as a VST3 and a standalone app, whose interface is an animated creature. You shape the sound by typing plain sentences such as "brighter" or "put the wobble rate on macro 3", and the creature moves with what the plugin measures in the audio.
 
-[![The alive-3d creature in the EVO standalone app, five eyes open inside a chrome coral lattice](docs/evo-alive-3d.jpg)](docs/evo-demo.mp4)
+[![The alive-3d creature in the EVO standalone app, five eyes open inside a chrome coral lattice](docs/evo-alive-3d.jpg)](https://stephanemorera88-spec.github.io/evo/)
 
-The picture links to a 28 second recording of EVO being played, with sound.
+The picture links to the [EVO site](https://stephanemorera88-spec.github.io/evo/), where the creature runs live in your browser and a 28 second recording plays with sound.
 
 The Analog Console button switches to a knob view of the same patch.
 
