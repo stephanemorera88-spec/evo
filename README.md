@@ -6,6 +6,10 @@ EVO is a synthesizer plugin for macOS, built as a VST3 and a standalone app, who
 
 The picture links to a 28 second recording of EVO being played, with sound.
 
+The Analog Console button switches to a knob view of the same patch.
+
+![The Analog Console view, with three oscillators, a filter, the eight macros, an envelope and an LFO](docs/evo-analog-console.jpg)
+
 ## What works today
 
 On 2026-12-09 the schema generator printed this line about the engine.
