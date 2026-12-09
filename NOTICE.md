@@ -9,7 +9,7 @@ EVO is released under the GNU Affero General Public License version 3. The full 
 
 `creatures/alive/states.mp4`, `creatures/alive-forms/forms.mp4`, `creatures/glass/albedo.jpg` and `creatures/glass/anatomy.jpg` are AI-generated. Stephane Morera made them in Google Flow with the Omni 2.1 model, from his own designs and prompts. `forms.mp4` is cut from five of those clips by `tools/alive-forms/cut-forms.mjs`. The source clips are kept out of this repository.
 
-`docs/evo-alive-3d.jpg`, `docs/evo-analog-console.jpg` and `docs/evo-demo.mp4` come from a screen recording of EVO running, made by Stephane Morera.
+`docs/evo-alive-3d.jpg`, `docs/evo-analog-console.jpg`, `docs/evo-demo.mp4`, `docs/evo-wobble.jpg` and `docs/evo-wobble.mp4` come from a screen recording of EVO running, made by Stephane Morera.
 
 ## Third-party components
 
