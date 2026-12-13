@@ -68,6 +68,7 @@ void EvoProcessor::notifyHostParam (int coreIndex, float value, bool gesture)
 
 void EvoProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
+    owners.fill (0);
     core.prepare (sampleRate, std::max (64, samplesPerBlock));
 }
 
@@ -102,11 +103,38 @@ void EvoProcessor::syncHostParamsToCore() noexcept
         core.syncHostTarget (coreIndexForHostSlot (s), values[s]);
 }
 
+void EvoProcessor::dispatchNote (Source source, int pitch, float velocity) noexcept
+{
+    auto& held = owners[(size_t) pitch];
+    if (velocity > 0.f)
+    {
+        // Preserve same-source retriggers, but never retrigger another owner's voice.
+        if ((held & ~source) == 0) core.noteOn (pitch, velocity);
+        held |= source;
+    }
+    else if (held & source)
+    {
+        held &= ~source;
+        if (! held) core.noteOff (pitch);
+    }
+}
+
 void EvoProcessor::dispatchMidiMessage (const juce::MidiMessage& m) noexcept
 {
-    if (m.isNoteOn()) core.noteOn (m.getNoteNumber(), m.getFloatVelocity());
-    else if (m.isNoteOff()) core.noteOff (m.getNoteNumber());
-    else if (m.isAllNotesOff() || m.isAllSoundOff()) core.allNotesOff();
+    if (m.isNoteOnOrOff()) dispatchNote (midiInput, m.getNoteNumber(), m.isNoteOn() ? m.getFloatVelocity() : 0.f);
+    else if (m.isAllNotesOff() || m.isAllSoundOff())
+    {
+        if (std::none_of (owners.begin(), owners.end(), [] (auto mask) { return mask & page; }))
+        {
+            owners.fill (0);
+            core.allNotesOff();
+        }
+        else
+        {
+            core.setSustainPedal (false);
+            for (int pitch = 0; pitch < 128; ++pitch) dispatchNote (midiInput, pitch, 0.f);
+        }
+    }
     else if (m.isPitchWheel()) core.setPitchBend (((float) m.getPitchWheelValue() - 8192.0f) / 8192.0f);
     else if (m.isControllerOfType (1)) core.setModWheel ((float) m.getControllerValue() / 127.0f);
     else if (m.isControllerOfType (64)) core.setSustainPedal (m.getControllerValue() >= 64);
@@ -125,8 +153,7 @@ void EvoProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
         const auto queued = noteQueue.read (noteQueue.getNumReady());
         queued.forEach ([this] (int i) {
             const auto& event = notes[(size_t) i];
-            if (event.velocity > 0.f) core.noteOn (event.note, event.velocity);
-            else core.noteOff (event.note);
+            dispatchNote (page, event.note, event.velocity);
         });
     }
 
