@@ -101,3 +101,8 @@ export function startRenderLoop(draw, report, schedule = requestAnimationFrame) 
   }
   schedule(frame);
 }
+
+// The example remains a valid saved choice and the failure fallback.
+export function selectableCreatures(factories) {
+  return Object.keys(factories).filter((name) => name !== "example");
+}

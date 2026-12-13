@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createCreatureHost, MAX_RENDER_PIXELS, capRenderSize, startRenderLoop } from "../creature-host.mjs";
+import { createCreatureHost, MAX_RENDER_PIXELS, capRenderSize, startRenderLoop, selectableCreatures } from "../creature-host.mjs";
 import { screenZoneAt } from "../zones.mjs";
 
 function setup(factories) {
@@ -171,4 +171,19 @@ test("a failing frame logs once and never stops the render loop", () => {
   assert.deepEqual(errors, ["step failed"]);
   assert.deepEqual(draws, [3]);
   assert.equal(frames.length, 1);
+});
+
+test("example stays available to saved sessions and fallback but is absent from the menu", () => {
+  const factories = {
+    glass: quiet([], "glass"),
+    example: quiet([], "example"),
+    broken: () => { throw Error("broken"); },
+  };
+  assert.deepEqual(selectableCreatures(factories), ["glass", "broken"]);
+  const { host } = setup(factories);
+  host.choose("example");
+  assert.equal(host.mounted, "example");
+  host.choose("broken");
+  assert.equal(host.mounted, "example");
+  assert.equal(host.chosen, "broken");
 });

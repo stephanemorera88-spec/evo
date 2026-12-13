@@ -4,7 +4,7 @@
 import * as Juce from './juce.js';
 import { createGeminiAdapter } from '../lang/tier2-gemini.mjs';
 import CREATURES from '../creatures/list.mjs';
-import { createCreatureHost, capRenderSize, startRenderLoop } from './creature-host.mjs';
+import { createCreatureHost, capRenderSize, startRenderLoop, selectableCreatures } from './creature-host.mjs';
 import { createPageController } from './page-controller.mjs';
 import { mountAnalogConsole } from './analog-console.js';
 
@@ -256,7 +256,7 @@ async function boot() {
   });
 
   if (creatureSelect) {
-    Object.keys(creatureFactories).forEach((name) => {
+    selectableCreatures(creatureFactories).forEach((name) => {
       const opt = document.createElement('option');
       opt.value = name;
       opt.textContent = 'Creature: ' + name;
