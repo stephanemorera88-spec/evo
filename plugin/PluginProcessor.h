@@ -68,19 +68,23 @@ public:
     void setStateInformation (const void*, int) override;
 
     // Message thread API used by the editor.
-    int applyWrites (const juce::var& writes);          // [{index, value, rampMs}]
-    bool applyRack (const juce::var& rack);             // {slots:[{type, bus, band, p:[...]}], rows:[{source, target, amount, curve, aux, bypass}]}
-    void setPatchJson (const juce::String& s) { patchJson = s; updateMacroNames(); }
-    juce::String getPatchJson() const { return patchJson; }
-    void setSessionJson (const juce::String& s) { sessionJson = s; }
-    juce::String getSessionJson() const { return sessionJson; }
+    int applyEdits (const juce::Array<juce::var>&);
+    juce::String getPatchJson() const { const juce::ScopedLock lock (editLock); return patchJson; }
+    juce::String getSessionJson() const { const juce::ScopedLock lock (editLock); return sessionJson; }
     evo::Features features() const { return core.getFeatures(); }
-    float shadowValue (int index) const { return core.shadowValue (index); }
     float hostParamValue (int slot) const;
-
-    juce::MidiMessageCollector midiCollector;
+    bool queueNote (int note, float velocity) noexcept;
 
 private:
+    struct Note { int note; float velocity; };
+    std::array<Note, 256> notes {};
+    juce::AbstractFifo noteQueue { 256 };
+    // Only the message-thread producer touches the release reservations.
+    std::array<bool, 128> auditionHeld {};
+    int reservedReleases = 0;
+    mutable juce::CriticalSection editLock; // only editor and state operations
+    std::atomic<unsigned> editSequence { 0 };
+    static bool decodeRack (const juce::var&, evo::RackSpec&);
     static int coreIndexForHostSlot (int slot) noexcept;
     static int hostSlotForCoreIndex (int coreIndex) noexcept;
     void notifyHostParam (int coreIndex, float value, bool gesture);
@@ -91,11 +95,8 @@ private:
     evo::Core core;
     std::array<juce::AudioParameterFloat*, kNumHostParams> hostParams {};
     std::array<MacroParameter*, kNumMacros> macroParams {};
-    std::array<float, kNumHostParams> lastHostValues {};                    // audio thread only
-    std::array<std::atomic<float>, kNumHostParams> uiWrittenHostValues {};  // message -> audio handshake
     juce::String patchJson;
     juce::String sessionJson;
-    double currentSampleRate = 48000.0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (EvoProcessor)
 };

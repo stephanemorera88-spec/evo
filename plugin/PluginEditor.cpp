@@ -45,6 +45,19 @@ void EvoEditor::timerCallback()
     juce::Array<juce::var> macros;
     for (int m = 0; m < EvoProcessor::kNumMacros; ++m) macros.add ((double) proc.hostParamValue (m));
     o->setProperty ("macros", macros);
+    o->setProperty ("warmth", (double) f.warmth);
+    o->setProperty ("drift", (double) f.drift);
+    o->setProperty ("detune", (double) f.detune);
+    o->setProperty ("warp", (double) f.warp);
+    o->setProperty ("resonance", (double) f.resonance);
+    o->setProperty ("space", (double) f.space);
+    o->setProperty ("spread", (double) f.spread);
+    o->setProperty ("wobble", (double) f.wobble);
+    o->setProperty ("lfoRate", (double) f.lfoRate);
+    o->setProperty ("rackCutoff", (double) f.rackCutoff);
+    o->setProperty ("sampleEnd", (double) f.sampleEnd);
+    o->setProperty ("sampleRate", (double) f.sampleRate);
+    o->setProperty ("windowSamples", (double) f.windowSamples);
     o->setProperty ("tempo", f.tempo);
     o->setProperty ("lfo1Out", f.lfo1Out);
     juce::Array<juce::var> lfoOutArr, lfoPhArr, envOutArr;
@@ -62,12 +75,7 @@ void EvoEditor::timerCallback()
 // applyEdits(writes, rackOrNull, patchJson, sessionJsonOrNull) -> number of writes applied
 void EvoEditor::applyEdits (const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion complete)
 {
-    int applied = 0;
-    if (args.size() > 0) applied = proc.applyWrites (args[0]);
-    if (args.size() > 1 && args[1].isObject()) proc.applyRack (args[1]);
-    if (args.size() > 2 && args[2].isString()) proc.setPatchJson (args[2].toString());
-    if (args.size() > 3 && args[3].isString()) proc.setSessionJson (args[3].toString());
-    complete (applied);
+    complete (proc.applyEdits (args));
 }
 
 void EvoEditor::getPatch (const juce::Array<juce::var>&, juce::WebBrowserComponent::NativeFunctionCompletion complete)
@@ -95,10 +103,7 @@ void EvoEditor::noteEvent (const juce::Array<juce::var>& args, juce::WebBrowserC
 {
     const int note = args.size() > 0 ? (int) args[0] : 60;
     const float vel = args.size() > 1 ? (float) (double) args[1] : 0.8f;
-    auto m = on ? juce::MidiMessage::noteOn (1, note, vel) : juce::MidiMessage::noteOff (1, note);
-    m.setTimeStamp (juce::Time::getMillisecondCounterHiRes() * 0.001);
-    proc.midiCollector.addMessageToQueue (m);
-    complete (true);
+    complete (proc.queueNote (note, on ? vel : 0.f));
 }
 
 std::optional<juce::WebBrowserComponent::Resource> EvoEditor::getResource (const juce::String& url)

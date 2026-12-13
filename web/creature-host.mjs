@@ -7,8 +7,10 @@ export function createCreatureHost({ factories, fallback, freshCanvas, onFailure
   let chosen = null;
   let mounted = null;
   let creature = null;
+  let timeout;
 
   function release() {
+    clearTimeout(timeout);
     if (creature) {
       try { creature.dispose(); } catch {}
     }
@@ -21,6 +23,16 @@ export function createCreatureHost({ factories, fallback, freshCanvas, onFailure
     const canvas = freshCanvas();
     try {
       creature = factories[name](canvas);
+      const current = creature;
+      if (current.ready) {
+        timeout = setTimeout(() => {
+          if (current === creature) fail(new Error("Creature assets timed out"));
+        }, 15000);
+        Promise.resolve(current.ready).then(
+          () => { if (current === creature) clearTimeout(timeout); },
+          (err) => { if (current === creature) fail(err); }
+        );
+      }
     } catch (err) {
       fail(err);
     }

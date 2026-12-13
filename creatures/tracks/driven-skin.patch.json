@@ -10,7 +10,7 @@
           "freq": 425,
           "q": 1,
           "dcBias": 0,
-          "mix": 0.65,
+          "mix": 1,
           "bypass": 0
         }
       }

@@ -7,16 +7,16 @@
 <meta name="description" content="Your synth comes to life. The creature is the instrument. EVO is an open source VST3 synth and standalone app for macOS that you shape by typing a sentence or dragging the creature.">
 <meta property="og:title" content="EVO. Your synth comes to life.">
 <meta property="og:description" content="The creature is the instrument. An open source VST3 synthesizer for macOS that you shape by typing a sentence or dragging the creature.">
-<meta property="og:image" content="https://stephanemorera88-spec.github.io/evo/docs/evo-alive-3d.jpg">
+<meta property="og:image" content="https://stephanemorera88-spec.github.io/evo/docs/evo-card-2026-12-13.jpg">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://stephanemorera88-spec.github.io/evo/">
 <meta property="og:site_name" content="EVO">
 <meta property="og:image:width" content="1600">
-<meta property="og:image:height" content="992">
+<meta property="og:image:height" content="838">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="EVO. Your synth comes to life.">
 <meta name="twitter:description" content="The creature is the instrument. An open source VST3 synth for macOS.">
-<meta name="twitter:image" content="https://stephanemorera88-spec.github.io/evo/docs/evo-alive-3d.jpg">
+<meta name="twitter:image" content="https://stephanemorera88-spec.github.io/evo/docs/evo-card-2026-12-13.jpg">
 <meta name="color-scheme" content="dark">
 <link rel="icon" href="data:,">
 <style>
@@ -230,7 +230,7 @@
     <div>
       <h2>What does your creature sound like?</h2>
       <p>We made EVO open source to see where people take it. Try making a creature of your own.</p>
-      <p>A creature is one JavaScript file. It gets a canvas and 28 named signals that describe the sound, such as the notes held, the drive, the filter and each LFO, and it draws whatever you like. Copy the example, which is 67 lines, and watch it react in the creature lab in your browser with no plugin build.</p>
+      <p>A creature is one JavaScript file. It gets a canvas and 34 named signals that describe the sound, such as the notes held, the drive, the filter and each LFO, and it draws whatever you like. Copy the example, which is 67 lines, and watch it react in the creature lab in your browser with no plugin build.</p>
       <p class="dim">Show us what you made. Send it as a pull request with a clip, and your name goes on it. The steps are in <a href="https://github.com/stephanemorera88-spec/evo/blob/main/CONTRIBUTING.md">Contributing to EVO</a> and the guide is <a href="https://github.com/stephanemorera88-spec/evo/blob/main/creatures/README.md">Writing an EVO Creature</a>.</p>
     </div>
 <pre><code>cp -r creatures/example creatures/yours
@@ -244,7 +244,7 @@ python3 -m http.server 8000
     <ul class="facts">
       <li><b>Built today</b>269 of 327 parameters, all 16 rack modules and all 34 modulation sources. The plugin says "not built yet" for the rest.</li>
       <li><b>Formats</b>VST3 and a standalone app, on macOS. There is no AU build and no Windows build.</li>
-      <li><b>Install</b>Build it from source. There is no signed download yet.</li>
+      <li><b>Install</b>Play with the creature in your browser at the top of this page. Build the Mac app and VST3 from source. There is no signed download yet.</li>
       <li><b>Next</b>Live performance with a MIDI controller.</li>
       <li><b>Creatures</b>Six ship with it. A creature is one JavaScript module, and the sixty line example is the one to copy.</li>
       <li><b>License</b>AGPL-3.0, built on JUCE.</li>
@@ -298,8 +298,8 @@ cmake --build build --target EVO_Standalone EVO_VST3 -j 8</code></pre>
 
   function showStill() {
     const img = new Image();
-    img.src = "docs/evo-alive-3d.jpg";
-    img.alt = "The EVO creature with five eyes open inside a chrome coral lattice.";
+    img.src = "docs/evo-card-2026-12-13.jpg";
+    img.alt = "The EVO creature, one eye with a white-hot core inside a dark chrome body lit by amber veins.";
     stage.replaceChildren(img);
     trackRow.hidden = true;
   }

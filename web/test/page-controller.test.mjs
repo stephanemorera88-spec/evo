@@ -797,3 +797,48 @@ test('mountAnalogConsole wires FX rack UI, Matrix Row UI (with Rack slot targets
   }
 });
 
+
+test('rejected sentence restores fresh history without an audition or a saved session', async () => {
+  const env = createFakeHost();
+  env.host.applyEdits = async () => -1;
+  const ctl = makeController(env);
+  const before = ctl.serializeSession();
+  const messages = [];
+  ctl.onEcho(m => messages.push(m));
+  const result = await ctl.submitSentence('attack to 60 ms');
+  assert.equal(result.kind, 'nothing');
+  assert.equal(ctl.serializeSession(), before);
+  assert.match(messages.at(-1), /rejected/);
+  assert.equal(env.calls.savedSessions.length, 0);
+  assert.equal(env.calls.notesOn.length, 0);
+});
+
+test('a late failed preview cannot undo a newer accepted commit', async () => {
+  const env = createFakeHost();
+  const ctl = makeController(env);
+  await ctl.restore();
+  const apply = env.host.applyEdits;
+  let reject;
+  env.host.applyEdits = () => new Promise((_, fail) => { reject = fail; });
+  ctl.editParam('env1.attack', 45, { history: false, immediate: true });
+  env.host.applyEdits = apply;
+  await ctl.submitSentence('attack to 60 ms', { skipAudition: true });
+  reject(new Error('late failure'));
+  await Promise.resolve();
+  assert.equal(ctl.session.patch.env1.attack, 60);
+});
+
+test('cancelling a sent sculpt preview restores the audio patch and releases its note', async () => {
+  const env = createFakeHost();
+  const ctl = makeController(env);
+  await ctl.restore();
+  const before = ctl.snapshotPatch();
+  const pos = { pointerId: 3, clientX: 560, width: 1120, height: 700 };
+  ctl.beginSculpt({ ...pos, clientY: 350 });
+  ctl.moveSculpt({ ...pos, clientY: 200 });
+  ctl.flushPreview();
+  assert.notEqual(env.calls.edits.at(-1).patchJson, before);
+  await ctl.cancelSculpt();
+  assert.equal(env.calls.edits.at(-1).patchJson, before);
+  assert.equal(env.calls.notesOff.length, 1);
+});

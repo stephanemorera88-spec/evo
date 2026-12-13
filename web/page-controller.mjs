@@ -357,16 +357,57 @@ export function createPageController(schema, opts = {}) {
     return JSON.stringify(session.patch);
   }
 
+  let committed = serializeSession();
+  let requestId = 0;
+  let committedId = 0;
+  let previewSent = false;
+
   async function pushToHost(writes, rack, includeSession = true) {
+    const id = ++requestId;
     const patchJson = snapshotPatch();
     const sessionJson = includeSession ? serializeSession() : null;
-    const appliedPromise = typeof host.applyEdits === 'function'
-      ? host.applyEdits(writes, rack ?? null, patchJson, sessionJson)
-      : writes.length;
-    if (includeSession && typeof host.saveSession === 'function') {
-      try { await host.saveSession(sessionJson, patchJson); } catch (err) { plog(`saveSession: ${err?.message ?? err}`); }
+    if (!includeSession) previewSent = true;
+    try {
+      const applied = typeof host.applyEdits === 'function'
+        ? await host.applyEdits(writes, rack ?? null, patchJson, sessionJson)
+        : writes.length;
+      if (applied !== writes.length) throw new Error('Engine rejected the edit');
+    } catch (err) {
+      plog(`applyEdits: ${err?.message ?? err}`);
+      if (id !== requestId) return -1;
+
+      // The first edit can fail before the host has a saved session. Restore
+      // history and focus too, so Undo never replays a refused transaction.
+      let liveHost;
+      try { liveHost = await host.getHostParams?.(); } catch {}
+      if (id !== requestId) return -1;
+      importSession(session, committed);
+      if (liveHost) syncHostParams(session, liveHost);
+      selectedCreature = JSON.parse(committed).creature;
+      codec.ensurePatchShape(session.patch);
+      pendingPreviewWrites.clear();
+      pendingPreviewStructural = false;
+      if (sculptDrag?.noteKey) releaseVoice(sculptDrag.noteKey);
+      sculptDrag = null;
+      syncMacroNames();
+      notifyPatchChange('');
+      emitEcho('Engine rejected the edit. Restored the last accepted patch.');
+      // A previous preview may have landed even though its final commit failed.
+      if (previewSent) {
+        previewSent = false;
+        await resync(0);
+      }
+      return -1;
     }
-    return appliedPromise;
+    if (includeSession && id > committedId) {
+      committedId = id;
+      committed = sessionJson;
+      if (id === requestId) previewSent = false;
+      if (typeof host.saveSession === 'function') {
+        try { await host.saveSession(sessionJson, patchJson); } catch (err) { plog(`saveSession: ${err?.message ?? err}`); }
+      }
+    }
+    return writes.length;
   }
 
   async function resync(rampMs = 0) {
@@ -528,6 +569,7 @@ export function createPageController(schema, opts = {}) {
       plog(`session restore: ${err?.message ?? err}`);
     }
 
+    committed = serializeSession();
     if (!restored) {
       await resync(0);
     } else {
@@ -571,6 +613,7 @@ export function createPageController(schema, opts = {}) {
 
     if (shouldPersist) {
       const applied = await pushToHost(payload.writes, payload.rack, true);
+      if (applied < 0) return { kind: 'nothing', accepted: [], rejected: [{ reason: 'Engine rejected the edit' }], writes: [] };
       if (payload.writes.length || payload.rack) {
         plog(`applied ${applied} writes${payload.rack ? ' + rack' : ''}`);
       }
@@ -924,7 +967,7 @@ export function createPageController(schema, opts = {}) {
     syncMacroNames();
 
     const payload = codec.encodeSessionResult(session.patch, dr, { rampMs: 40 });
-    await pushToHost(payload.writes, payload.rack, true);
+    if (await pushToHost(payload.writes, payload.rack, true) < 0) return { sculpted: false };
     plog(`drag: ${dr.echo}`);
     emitEcho(dr.echo);
     notifyPatchChange(dr.echo, dr);
@@ -940,6 +983,7 @@ export function createPageController(schema, opts = {}) {
       pendingPreviewWrites.clear();
       pendingPreviewStructural = false;
       session.patch = codec.ensurePatchShape(JSON.parse(drag.beforeSnapshot));
+      if (previewSent) return resync(0);
     }
   }
 
@@ -951,7 +995,7 @@ export function createPageController(schema, opts = {}) {
 
   async function selectCreature(name) {
     selectedCreature = creatures.includes(name) ? name : creatures[0];
-    await pushToHost([], null, true);
+    if (await pushToHost([], null, true) < 0) return selectedCreature;
     emitEcho(`Creature: ${selectedCreature}`);
     return selectedCreature;
   }

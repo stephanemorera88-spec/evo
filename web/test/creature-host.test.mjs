@@ -81,3 +81,63 @@ test("the screen zones split the canvas into core, crown, left, right and outsid
   assert.equal(screenZoneAt(0.75, 0.5), "right");
   assert.equal(screenZoneAt(0.05, 0.95), null);
 });
+
+test("failed loading falls back, while a stale failure cannot replace the current creature", async () => {
+  const log = [];
+  const pending = [];
+  const { host, failures } = setup({
+    loading: () => ({
+      ready: new Promise((_, reject) => pending.push(reject)),
+      dispose: () => log.push("disposed"),
+    }),
+    glass: quiet(log, "glass"),
+    example: quiet(log, "example"),
+  });
+  for (let i = 0; i < 5; ++i) {
+    host.choose("loading");
+    host.choose("glass");
+    pending[i](new Error("late load"));
+    await Promise.resolve();
+    assert.equal(host.mounted, "glass");
+  }
+  host.choose("loading");
+  pending.at(-1)(new Error("failed asset"));
+  await Promise.resolve();
+  assert.equal(host.mounted, "example");
+  assert.deepEqual(failures, [["loading", "failed asset"]]);
+  assert.equal(log.filter(x => x === "disposed").length, 6);
+});
+
+test("a lost Alive 3D context switches once to a fresh fallback canvas", async () => {
+  const { default: alive } = await import("../../creatures/alive-3d/creature.js");
+  const { host, failures, canvases } = setup({
+    alive: () => alive({ getContext: () => ({ isContextLost: () => true }) }),
+    example: quiet([], "example"),
+  });
+  host.choose("alive");
+  host.draw({});
+  host.draw({});
+  assert.equal(host.mounted, "example");
+  assert.equal(canvases(), 2);
+  assert.deepEqual(failures, [["alive", "WebGL context lost"]]);
+});
+
+test("paused motion holds its phases and spiral harmonics stay continuous through wraps", async () => {
+  const { createMotion } = await import("../../creatures/alive-3d/creature.js");
+  const advance = createMotion();
+  const input = { dt: 1 / 60, awake: 1, warp: 1, drive: 1, level: 0.4, space: 1 };
+  const first = { ...advance(input) };
+  assert.deepEqual(advance({ ...input, dt: 0 }), first);
+  let prev = first;
+  let wraps = 0;
+  for (let i = 0; i < 1200; ++i) {
+    const next = advance(input);
+    for (const k of [2.2, 4.4]) {
+      assert.ok(Math.abs(Math.cos(next.spiralPh * k) - Math.cos(prev.spiralPh * k)) < 0.42);
+    }
+    if (next.spiralPh < prev.spiralPh) ++wraps;
+    assert.ok(Math.abs(Math.sin(next.twist) - Math.sin(prev.twist)) < 0.05);
+    prev = { ...next };
+  }
+  assert.ok(wraps >= 3);
+});

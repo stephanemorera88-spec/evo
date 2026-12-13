@@ -4,6 +4,7 @@ import { computeSignals, createActivity, hasSound } from "../signals.mjs";
 
 const EXPECTED_KEYS = [
   "time", "dt", "awake", "level", "peak", "bands", "brightness", "width",
+  "warmth", "drift", "detune", "rackCutoff", "wobble", "lfoRate",
   "notes", "env", "lfo", "lfoPhase", "lfoLead", "tempo",
   "drive", "cutoff", "resonance", "warp", "space", "squeeze",
   "mud", "phase", "strain", "edge", "formant", "spread", "pointerX", "pointerY"

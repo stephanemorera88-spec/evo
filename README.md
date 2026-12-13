@@ -8,7 +8,7 @@ I came up with EVO, designed it and directed every decision. AI models wrote the
 
 EVO is a synthesizer plugin for macOS, built as a VST3 and a standalone app, whose interface is an animated creature. You shape the sound by typing plain sentences such as "brighter" or "put the wobble rate on macro 3", and the creature moves with what the plugin measures in the audio.
 
-[![The alive-3d creature in the EVO standalone app, five eyes open inside a chrome coral lattice](docs/evo-alive-3d.jpg)](https://stephanemorera88-spec.github.io/evo/)
+[![The alive-3d creature in the EVO standalone app, one eye with a white-hot core inside a dark chrome body lit by amber veins](docs/evo-card-2026-12-13.jpg)](https://stephanemorera88-spec.github.io/evo/)
 
 The picture links to the [EVO site](https://stephanemorera88-spec.github.io/evo/), where the creature runs live in your browser and a 28 second recording plays with sound.
 
@@ -18,7 +18,7 @@ The Analog Console button switches to a knob view of the same patch.
 
 ## Drag the creature
 
-The creature watches your cursor. Move the pointer over it and the body leans toward you, and on `alive-3d` the eyes turn to follow.
+The creature watches your cursor. Move the pointer over it and the body leans toward you, and on `alive-3d` the eye turns to follow.
 
 Click anywhere on the creature and slide, and that part of its body works like a knob. Each part of the body has two controls, one for dragging up and down and one for dragging side to side. A label at the top of the window names the control and its value while you drag. A plain click changes nothing, and each drag is one undo step.
 
@@ -57,7 +57,7 @@ Live performance with a MIDI controller is the next goal. Today EVO plays notes 
 ## The creatures
 
 - `alive-forms` plays footage of a glass organism in twenty-five states and lets the sound pick the state. A held chord splits its eye into twin mandala flowers, warp grows a chrome coral lattice, and drive turns the body black with red cores.
-- `alive-3d` is a live 3D organism drawn in real time with WebGL2. Drive heats it from cool violet toward magma red, warp grows a coral lattice around it, and each extra note blooms another flower around its eye.
+- `alive-3d` is a live 3D organism drawn in real time with WebGL2. It keeps one eye inside one glass body. A note blooms the eye's petals, warp folds it into finer fractal layers, a chord adds nested rings, and drive turns it ruby and twists it into spirals. Bass rounds the body and stereo spread flattens it.
 - `alive-glow` is the footage creature with the light of its body spilling into the dark around it, brighter as the sound gets louder.
 - `glass` is the first creature, one WebGL2 shader over a painted body map.
 - `example` is about sixty lines and is the one to copy when you write your own.
@@ -66,7 +66,7 @@ Live performance with a MIDI controller is the next goal. Today EVO plays notes 
 
 We made EVO open source to see where people take it. Try making a creature of your own.
 
-A creature is one JavaScript file. It gets a canvas and 28 named signals that describe the sound, and it draws whatever you like. Copy `creatures/example`, which is 67 lines, and follow `creatures/README.md`. When you have one, open a pull request with a clip so we can see it. `CONTRIBUTING.md` has the steps, and creature authors are credited by name.
+A creature is one JavaScript file. It gets a canvas and 34 named signals that describe the sound, and it draws whatever you like. Copy `creatures/example`, which is 67 lines, and follow `creatures/README.md`. When you have one, open a pull request with a clip so we can see it. `CONTRIBUTING.md` has the steps, and creature authors are credited by name.
 
 ## See a creature in your browser
 

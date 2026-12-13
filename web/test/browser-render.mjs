@@ -26,6 +26,7 @@ async function drive(createCreature, signalsAt, { width, height, seconds }) {
   canvas.height = height;
   document.body.append(canvas);
   const creature = createCreature(canvas);
+  await creature.ready;
   const start = performance.now();
   await new Promise((resolve) => {
     const tick = () => {
@@ -76,6 +77,7 @@ window.renderTimeline = async (path, base, keys, captures, { width, height }) =>
   canvas.height = height;
   document.body.append(canvas);
   const creature = createCreature(canvas);
+  await creature.ready;
   const gl = canvas.getContext("webgl2");
   const frames = [];
   const end = captures[captures.length - 1];
