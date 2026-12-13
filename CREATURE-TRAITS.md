@@ -121,10 +121,19 @@ See the [live 3D table](creatures/alive-3d/TRAITS.md) for the gesture responses.
 
 ### Alive 3D shape and texture
 
-Keep one continuous glass body and one focal iris. Bass rounds the body,
-width flattens it into a lens, drift and detune bend its sides, and wobble
-compresses the membrane. Warp and formant fold the interior into progressively
-finer fractals. Brightness sharpens the folds. Chords add nested contours.
-Space opens translucent layers. Warmth shifts the mineral colors toward gold
-and drive toward ruby. Only a sharp rise in peak can briefly raise two small
-liquid curls. See the [renderer mappings](creatures/alive-3d/TRAITS.md).
+| Signal | Visible response |
+|---|---|
+| Lower of `cutoff` and `rackCutoff` | The single iris and socket follow the current filter opening. |
+| Opening relative to its slow average | The petals expand, cavern folds spread and interior light rises on opening. They reverse on closing. Static cutoff gives no pulse. |
+| Wobble rate | The interior follows every measured cutoff cycle, including Filter 1 driven by LFO 2 and the rack filter driven by LFO 1. |
+| `wobble`, `lfoPhase[0]`, `lfoRate` | Only active rack wobble lights the emerald band on the crest. |
+| Warp and formant | Fold and twist the recessed mineral chambers and part the two petal layers. |
+| Voice count | A single eye develops a mirrored rosette and concentric colour bands. |
+| Brightness and formant | Round amber and indigo cells sharpen into silver and cyan facets. |
+| Resonance | Spectral rings, colour separation at the glass edge and taller quartz. |
+| Width and spread | A horizontal lens forms around the round bezel. |
+| Space | Deep reflected echoes, a droplet orbit and a radial glow emerge from black. |
+| Drive | The cool glass transitions to the molten iris and hot chrome. |
+
+Sharp attacks can
+raise two small curls. See the [renderer mappings](creatures/alive-3d/TRAITS.md).
