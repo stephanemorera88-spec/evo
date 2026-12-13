@@ -242,3 +242,15 @@ test('iris light peaks halfway through warp and leaves the neighbouring poses al
   assert.deepEqual([0, 0.25, 0.375, 0.5, 0.625, 0.75, 1].map(pose), [0, 0, 0.5, 1, 0.5, 0, 0]);
   assert.equal(createMotion()({ ...held, awake: 0, warp: 0.5 }).warpLight, 0);
 });
+
+test('a second note starts the first ring and hands off to the three-note mandala', () => {
+  const ring = notes => createMotion()({ ...held, notes }).firstRing;
+  assert.deepEqual([0, 1, 2, 3, 4, 5].map(ring), [0, 0, 1, 0, 0, 0]);
+  assert.equal(createMotion()({ ...held, awake: 0, notes: 2 }).firstRing, 0);
+  const step = createMotion();
+  step(held);
+  const opening = step({ ...held, notes: 2 }).firstRing;
+  assert.ok(opening > 0 && opening < 1);
+  assert.equal(step({ ...held, dt: 0, notes: 3 }).firstRing, opening);
+  assert.ok(step({ ...held, notes: 3 }).firstRing < opening);
+});
