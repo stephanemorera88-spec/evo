@@ -407,11 +407,16 @@ async function boot() {
     });
   });
 
-  pulseToggleBtn.addEventListener('click', () => {
-    const active = controller.toggleHoldLatch();
+  function syncHoldButton() {
+    const active = controller.holdLatchEnabled;
     pulseToggleBtn.textContent = active ? 'Hold C2: On' : 'Hold C2: Off';
     pulseToggleBtn.classList.toggle('active-toggle', active);
     pulseToggleBtn.setAttribute('aria-pressed', String(active));
+  }
+
+  pulseToggleBtn.addEventListener('click', () => {
+    controller.toggleHoldLatch();
+    syncHoldButton();
   });
 
   pianoToggleBtn.addEventListener('click', () => {
@@ -465,6 +470,7 @@ async function boot() {
     controller.cancelSculpt();
     heldKeys.clear();
     controller.releaseAllVoices();
+    syncHoldButton();
   });
   startRenderLoop((nowMs) => {
     const sig = controller.stepFrame(nowMs);

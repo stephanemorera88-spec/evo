@@ -873,3 +873,14 @@ test('Hold C2 survives the release of an overlapping page audition', async () =>
   ctl.toggleHoldLatch();
   assert.deepEqual(env.calls.notesOff, [{ note: 36 }]);
 });
+
+test('blur releases Hold C2 and the next click turns it on', () => {
+  const env = createFakeHost();
+  const ctl = makeController(env);
+  assert.equal(ctl.toggleHoldLatch(), true);
+  ctl.releaseAllVoices();
+  assert.deepEqual(env.calls.notesOff, [{ note: 36 }]);
+  assert.equal(ctl.holdLatchEnabled, false);
+  assert.equal(ctl.toggleHoldLatch(), true);
+  assert.equal(env.calls.notesOn.length, 2);
+});
