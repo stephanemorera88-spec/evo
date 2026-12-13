@@ -112,7 +112,7 @@ export function createMotion() {
     heat: 0, cool: 1,
     whiteHot: 0,
     foldDepth: 0, relief: 0, reveal: 0,
-    chord: 0,
+    warpLight: 0, chord: 0,
     fieldGlow: 0,
     eyeOpen: 0.54,
     breath: 0,
@@ -211,6 +211,8 @@ export function createMotion() {
     ));
     exposure += (travel - exposure) * response;
     st.reveal = exposure * exposure * (3 - 2 * exposure);
+    const midWarp = clamp01(1 - 4 * Math.abs(warp - 0.5));
+    follow("warpLight", awake * midWarp * midWarp * (3 - 2 * midWarp));
     follow("resonance", resonance);
     follow("warmth", signals.warmth);
     follow("drift", signals.drift);

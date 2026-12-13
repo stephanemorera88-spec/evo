@@ -236,3 +236,9 @@ test('the trait table names each motion value and shader uniform', async () => {
     assert.ok(rows.some(row => row.includes('`' + name + '`') || row.includes('`' + name + '.')), name);
   }
 });
+
+test('iris light peaks halfway through warp and leaves the neighbouring poses alone', () => {
+  const pose = warp => createMotion()({ ...held, warp }).warpLight;
+  assert.deepEqual([0, 0.25, 0.375, 0.5, 0.625, 0.75, 1].map(pose), [0, 0, 0.5, 1, 0.5, 0, 0]);
+  assert.equal(createMotion()({ ...held, awake: 0, warp: 0.5 }).warpLight, 0);
+});
