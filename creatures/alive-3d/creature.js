@@ -82,7 +82,7 @@ export default function createCreature(canvas) {
       }
       if (engine) {
         engine.render(st);
-      } else if (gl && !realGl) {
+      } else if (!realGl) {
         gl.drawArrays(gl.TRIANGLES, 0, 3);
       }
     },
@@ -110,7 +110,6 @@ export function createMotion() {
     sleepBreath: 0,
     chrome: 0.14,
     heat: 0, cool: 1,
-    skin: 0,
     whiteHot: 0,
     foldDepth: 0, relief: 0, reveal: 0,
     chord: 0,
@@ -271,7 +270,6 @@ export function createMotion() {
       initialized = true;
       st.chrome = chromeTarget;
       st.heat = heatTarget;
-      st.skin = heatTarget;
       st.relief = awake * hotFolds;
       st.foldDepth = foldDepthTarget;
       st.chord = chordTarget;
@@ -298,11 +296,10 @@ export function createMotion() {
       const e08 = easeRate(0.08, step);
       const e10 = easeRate(0.10, step);
       const e12 = easeRate(0.12, step);
-      const e14 = easeRate(0.14, step);
+      const e14 = response;
 
       st.chrome += (chromeTarget - st.chrome) * e12;
       st.heat += (heatTarget - st.heat) * e14;
-      st.skin = st.heat;
       st.relief += (awake * hotFolds - st.relief) * e10;
       st.foldDepth += (foldDepthTarget - st.foldDepth) * e10;
       st.chord += (chordTarget - st.chord) * e14;

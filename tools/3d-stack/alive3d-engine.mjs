@@ -62,14 +62,12 @@ vec3 applyMudAndAwake(vec3 col, vec3 worldPos, float mudFog, float awakeGain) {
 }
 `;
 
-// 0. Surrounding space: frost-white fractal ferns and spirals with glowing buds
+// Radial haze behind the body.
 const FIELD_VERT = `
 varying vec2 vUv;
-varying vec3 vWorldPos;
 void main() {
   vUv = uv;
   vec4 wp = modelMatrix * vec4(position, 1.0);
-  vWorldPos = wp.xyz;
   gl_Position = projectionMatrix * viewMatrix * wp;
 }
 `;
@@ -349,7 +347,6 @@ uniform float u_heat;
 uniform float u_crystals;
 uniform float u_partType;
 
-varying vec3 vLocalPos;
 varying vec3 vRawPos;
 varying vec3 vWorldPos;
 varying vec3 vNormalW;
@@ -382,7 +379,6 @@ void main() {
   float openScale = mix(0.72 + 0.32 * u_eyeOpen, 1.0, u_cool);
   p.xy *= openScale;
 
-  vLocalPos = p;
   vec4 wp = modelMatrix * vec4(p, 1.0);
   vWorldPos = wp.xyz;
   vNormalW = normalize(mat3(modelMatrix) * normal);
@@ -403,7 +399,6 @@ uniform float u_partType;
 uniform float u_mudFog;
 uniform float u_eyeAwakeGain;
 
-varying vec3 vLocalPos;
 varying vec3 vRawPos;
 varying vec3 vWorldPos;
 varying vec3 vNormalW;
@@ -741,15 +736,13 @@ void main() {
 
   shapeNormal = normalize(shapeNormal);
   vec3 displaced = pos + shapeNormal * disp;
-  vec3 pertNormal = shapeNormal;
-  if (amp > 0.0001) {
-    vec3 grad = vec3(
-      cos(ph1) * 2.9 * amp - sin(ph2) * 5.1 * amp * 0.36,
-      -cos(ph1) * 2.4 * amp - sin(ph2) * 4.2 * amp * 0.36,
-      cos(ph1) * 1.9 * amp + sin(ph2) * 3.2 * amp * 0.36
-    );
-    pertNormal = normalize(shapeNormal - (grad - shapeNormal * dot(shapeNormal, grad)) * 0.85);
-  }
+  // Even the smallest wave (a bead at full strain) has amplitude 0.000416.
+  vec3 grad = vec3(
+    cos(ph1) * 2.9 * amp - sin(ph2) * 5.1 * amp * 0.36,
+    -cos(ph1) * 2.4 * amp - sin(ph2) * 4.2 * amp * 0.36,
+    cos(ph1) * 1.9 * amp + sin(ph2) * 3.2 * amp * 0.36
+  );
+  vec3 pertNormal = normalize(shapeNormal - (grad - shapeNormal * dot(shapeNormal, grad)) * 0.85);
 
   vec4 localPos = vec4(displaced, 1.0);
   vec4 wp = modelMatrix * localPos;
@@ -769,7 +762,6 @@ uniform vec2 u_resolution;
 uniform float u_chrome;
 uniform float u_heat;
 uniform float u_whiteHot;
-uniform float u_skin;
 uniform float u_heartbeat;
 uniform float u_viscosity;
 uniform float u_crystals;
@@ -822,14 +814,14 @@ void main() {
   vec3 N = normalize(vNormalW);
   vec3 V = normalize(cameraPosition - vWorldPos);
 
-  if (u_skin > 0.005 && u_isArc < 0.5) {
+  if (u_heat > 0.005 && u_isArc < 0.5) {
     vec3 gp = vWorldPos * 32.0;
     vec3 grain = vec3(
       mineralNoise(gp + vec3(1.7, 0.0, 0.0)) - 0.5,
       mineralNoise(gp + vec3(0.0, 3.1, 0.0)) - 0.5,
       mineralNoise(gp + vec3(0.0, 0.0, 5.3)) - 0.5
     );
-    N = normalize(N + grain * (0.36 * u_skin));
+    N = normalize(N + grain * (0.36 * u_heat));
   }
 
   float ndotv = clamp(abs(dot(N, V)), 0.0, 1.0);
@@ -837,17 +829,17 @@ void main() {
   vec3 R = reflect(-V, N);
   float rough = u_isArc > 0.5
     ? 0.020
-    : clamp(0.035 + 0.32 * u_skin + 0.16 * u_mudFog, 0.02, 0.72);
+    : clamp(0.035 + 0.32 * u_heat + 0.16 * u_mudFog, 0.02, 0.72);
 
   vec3 studioRefl = sampleStudioEnv(R, u_heat, u_harmony, rough);
 
   vec3 keyL = normalize(vec3(-0.42, 0.80, 0.62));
   vec3 rimL = normalize(vec3(0.68, 0.54, -0.32));
-  float specExp = u_isArc > 0.5 ? 140.0 : mix(110.0, 36.0, u_skin);
+  float specExp = u_isArc > 0.5 ? 140.0 : mix(110.0, 36.0, u_heat);
   float specKey = pow(max(0.0, dot(N, normalize(keyL + V))), specExp);
   float specRim = pow(max(0.0, dot(N, normalize(rimL + V))), specExp * 0.72);
   vec3 glintCol = mix(vec3(1.04, 1.08, 1.22), vec3(1.85, 0.82, 0.40), u_heat * 0.75);
-  vec3 directSpec = glintCol * (specKey * (1.55 + 0.65 * u_skin) + specRim * 0.78);
+  vec3 directSpec = glintCol * (specKey * (1.55 + 0.65 * u_heat) + specRim * 0.78);
 
   // 1. Clear dark-backed refractive water glass
   vec2 screenUv = gl_FragCoord.xy / max(vec2(1.0), u_resolution);
@@ -1029,7 +1021,6 @@ export function createAlive3DEngine(gl, canvas, glbUrl) {
     u_chrome: { value: 0.14 },
     u_heat: { value: 0 },
     u_whiteHot: { value: 0 },
-    u_skin: { value: 0 },
     u_heartbeat: { value: 0.2 },
     u_viscosity: { value: 0.35 },
     u_crystals: { value: 0.32 },
@@ -1159,7 +1150,6 @@ export function createAlive3DEngine(gl, canvas, glbUrl) {
         u_chrome: u.u_chrome,
         u_heat: u.u_heat,
         u_whiteHot: u.u_whiteHot,
-        u_skin: u.u_skin,
         u_heartbeat: u.u_heartbeat,
         u_viscosity: u.u_viscosity,
         u_crystals: u.u_crystals,
@@ -1259,22 +1249,20 @@ export function createAlive3DEngine(gl, canvas, glbUrl) {
 
       organismGroup.add(parts.iris);
 
+      // Only attach the meshes used by this creature.
       for (const mesh of nodes) {
         ownedGeometries.add(mesh.geometry);
         const name = mesh.name;
-        const basePos = mesh.position.clone();
-        const baseScale = mesh.scale.clone();
-        const baseQuat = mesh.quaternion.clone();
 
         if (name === "Inner_Cavern") {
           mesh.material = cavernMat;
           organismGroup.add(mesh);
-        } else if (name === "Body_Shell" || name.startsWith("Body_Fold_")) {
+        } else if (name === "Body_Shell") {
           mesh.material = bodyShellMat;
           refractiveShells.push(mesh);
           organismGroup.add(mesh);
         } else if (name.startsWith("Flower_Left_")) {
-          parts.iris.position.set(0, basePos.y, 0.20);
+          parts.iris.position.set(0, mesh.position.y, 0.20);
           if (name.endsWith("_Bezel")) {
             mesh.material = bezelShellMat;
             mesh.position.set(0, 0, 0.03);
@@ -1295,9 +1283,6 @@ export function createAlive3DEngine(gl, canvas, glbUrl) {
             mesh.position.set(0, 0, 0.088);
           }
           parts.iris.add(mesh);
-        } else if (name.startsWith("Flower_Right_")) {
-          // The shared asset contains a second eye for older variants.
-          continue;
         } else if (name === "Flower_Starburst") {
           mesh.material = starburstMat;
           mesh.position.z = 0.26;
@@ -1305,23 +1290,18 @@ export function createAlive3DEngine(gl, canvas, glbUrl) {
           organismGroup.add(mesh);
         } else if (name.startsWith("Crystal_Bank_")) {
           mesh.material = crystalBankMat;
-          const growthDir = new Vector3(0, 1, 0).applyQuaternion(baseQuat).normalize();
-          parts.crystals.push({ mesh, basePos, growthDir });
+          const growthDir = new Vector3(0, 1, 0).applyQuaternion(mesh.quaternion).normalize();
+          parts.crystals.push({ mesh, basePos: mesh.position.clone(), growthDir });
           refractiveShells.push(mesh);
           organismGroup.add(mesh);
-        } else if (name.startsWith("Liquid_Arc_")) {
+        } else if (name === "Liquid_Arc_00" || name === "Liquid_Arc_03") {
           mesh.material = arcShellMat;
-          if (name !== "Liquid_Arc_00" && name !== "Liquid_Arc_03") continue;
           parts.arcs.push(mesh);
           refractiveShells.push(mesh);
           organismGroup.add(mesh);
         } else if (name.startsWith("Glass_Bead_")) {
           mesh.material = beadShellMat;
-          parts.beads.push({ mesh, basePos, baseScale });
-          refractiveShells.push(mesh);
-          organismGroup.add(mesh);
-        } else {
-          mesh.material = bodyShellMat;
+          parts.beads.push({ mesh, basePos: mesh.position.clone(), baseScale: mesh.scale.clone() });
           refractiveShells.push(mesh);
           organismGroup.add(mesh);
         }
@@ -1375,7 +1355,6 @@ export function createAlive3DEngine(gl, canvas, glbUrl) {
       u.u_chrome.value = state.chrome;
       u.u_heat.value = state.heat;
       u.u_whiteHot.value = state.whiteHot;
-      u.u_skin.value = state.skin;
       u.u_heartbeat.value = state.heartbeat;
       u.u_viscosity.value = state.viscosity;
       u.u_crystals.value = state.crystals;
@@ -1412,7 +1391,7 @@ export function createAlive3DEngine(gl, canvas, glbUrl) {
 
       // 2. Body swell, wide stretch, flinch squash, sleep settle & phase slouch
       const bodySwell = 1.0 + 0.065 * state.breath + 0.026 * state.sleepBreath;
-      const flinchSqY = Math.max(0.75, Math.min(1.25, 1.0 - 0.08 * state.flinch));
+      const flinchSqY = 1.0 - 0.08 * state.flinch;
       const flinchSqXZ = 1.0 / Math.sqrt(flinchSqY);
       const stretchX = 0.96 * (1.0 + (0.16 + 0.13 * cool) * state.wingSpan - 0.14 * state.roundness);
       const stretchY = 1 + 0.14 * state.roundness - (0.11 + 0.18 * cool) * state.wingSpan;
@@ -1462,7 +1441,7 @@ export function createAlive3DEngine(gl, canvas, glbUrl) {
       if (parts.starburst) {
         const starScale = 0.35 + 0.55 * state.heartbeat + 0.32 * state.whiteHot;
         parts.starburst.visible = state.heartbeat > 0.38 || state.whiteHot > 0.05;
-        parts.starburst.scale.setScalar(Math.max(0.01, starScale));
+        parts.starburst.scale.setScalar(starScale);
         parts.starburst.rotation.z = -spin * 0.5;
       }
 

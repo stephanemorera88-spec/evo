@@ -224,3 +224,15 @@ test('the first frame after a stall integrates at most 100 ms', () => {
   const next = { ...held, time: 10800, cutoff: 0.1, peak: 1, warp: 1 };
   assert.deepEqual(stalled({ ...next, dt: 10800 }), normal({ ...next, dt: 0.1 }));
 });
+
+test('the trait table names each motion value and shader uniform', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const read = path => readFile(new URL(path, import.meta.url), 'utf8');
+  const traits = await read('../../creatures/alive-3d/TRAITS.md');
+  const engine = await read('../../tools/3d-stack/alive3d-engine.mjs');
+  const uniforms = new Set(engine.match(/\bu_\w+/g));
+  const rows = traits.split('\n').filter(line => line.startsWith('| ')).map(line => line.split('|')[1]);
+  for (const name of [...Object.keys(createMotion()(held)), ...uniforms]) {
+    assert.ok(rows.some(row => row.includes('`' + name + '`') || row.includes('`' + name + '.')), name);
+  }
+});
