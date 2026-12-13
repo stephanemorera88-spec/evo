@@ -108,7 +108,8 @@ export function createMotion() {
   let flinchVel = 0;
 
   return function advance(signals) {
-    const time = Math.max(0, finite(signals.time, 0));
+    // Bound malformed timestamps before multiplying by angular frequencies.
+    const time = clamp(finite(signals.time, 0), 0, Number.MAX_SAFE_INTEGER);
     const dt = clamp(finite(signals.dt, 0), 0, 0.1);
     if (initialized && dt === 0) return st;
     const step = dt * 60;
@@ -310,7 +311,7 @@ export function createMotion() {
 
       const onset = peak - 2 * heldPeak - 0.04;
       // Only a pronounced attack gets a brief pair of liquid tips.
-      curlAge += dt;
+      curlAge = Math.min(0.85, curlAge + dt);
       if (onset > 0.30 && curlAge >= 0.85) {
         curlStrength = clamp01((onset - 0.30) * 5);
         curlAge = 0;
