@@ -21,6 +21,7 @@ private:
     void noteEvent (const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion complete, bool on);
 
     EvoProcessor& proc;
+    unsigned pageRevision;
     juce::WebBrowserComponent web;
     juce::int64 frame = 0;
 

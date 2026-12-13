@@ -18,10 +18,12 @@ function fromBase64(value) {
   return new TextDecoder().decode(bytes);
 }
 
-function createJuceHostAdapter() {
+async function createJuceHostAdapter() {
   const registered = new Set(window.__JUCE__?.initialisationData?.__juce__functions ?? []);
   const bind = (name, fallback) => (registered.has(name) ? Juce.getNativeFunction(name) : fallback);
 
+  // Capture once, before reading any state. A recalled project gets a new document.
+  const revision = await bind('getRevision', async () => 0)();
   const applyEditsNative = bind('applyEdits', async (writes) => (Array.isArray(writes) ? writes.length : 0));
   const getPatchNative = bind('getPatch', async () => null);
   const getSessionNative = bind('getSession', async () => null);
@@ -38,12 +40,12 @@ function createJuceHostAdapter() {
 
   return {
     applyEdits: (writes, rack, patchJson, sessionJson) =>
-      applyEditsNative(writes, rack, patchJson, sessionJson),
+      applyEditsNative(writes, rack, patchJson, sessionJson, revision),
     getPatch: async () => fromBase64(await getPatchNative()),
     getSession: async () => fromBase64(await getSessionNative()),
     getHostParams: () => getHostParamsNative(),
-    noteOn: (note, velocity) => noteOnNative(note, velocity),
-    noteOff: (note) => noteOffNative(note),
+    noteOn: (note, velocity) => noteOnNative(note, velocity, revision),
+    noteOff: (note) => noteOffNative(note, 0, revision),
     log,
     subscribeFeatures(handler) {
       if (window.__JUCE__?.backend) {
@@ -63,7 +65,7 @@ async function loadSchema() {
 }
 
 async function boot() {
-  const host = createJuceHostAdapter();
+  const host = await createJuceHostAdapter();
   window.addEventListener('error', (e) => { host.log(`ERROR ${e.message} @${e.lineno}`); });
   window.addEventListener('unhandledrejection', (e) => {
     const reason = e.reason && e.reason.stack ? e.reason.stack : e.reason;
