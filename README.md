@@ -8,7 +8,7 @@ EVO is a synthesizer plugin for macOS, built as a VST3 and a standalone app, who
 
 [![The alive-3d creature in the EVO standalone app, one eye with a white-hot core inside a dark chrome body lit by amber veins](docs/evo-card-2026-12-13.jpg)](https://stephanemorera88-spec.github.io/evo/)
 
-The picture links to the [EVO site](https://stephanemorera88-spec.github.io/evo/), where the creature runs live in your browser and a 28 second recording plays with sound.
+The picture links to the [EVO site](https://stephanemorera88-spec.github.io/evo/), where the creature runs live in your browser and three recorded clips play with sound.
 
 The Analog Console button switches to a knob view of the same patch.
 
@@ -39,8 +39,8 @@ built in the engine: 269 of 327 static parameters, 16 of 16 rack modules, buses 
 
 The validator answers "not built yet" for anything outside that list. Test results from the same day follow.
 
-- The web and creature suite printed 129 tests, 129 passed, 0 failed.
-- The language suite printed "504 passed, 0 failed".
+- The web and creature suite printed 145 tests, 145 passed, 0 failed.
+- The language suite printed "809 passed, 0 failed".
 - The render test printed "53 passed, 0 failed". It swept 624 built parameter changes with 0 silent, and of 214 accepted modulation routes 0 were silent.
 - The rack sweep tested 1098 changes across the main bus, bus1 and bus2 with 0 silent, and 76 macro routes into module parameters with 0 silent.
 - The macro test rendered 22 cases with 0 silent and 0 over 0 dBFS.
@@ -56,10 +56,10 @@ Live performance with a MIDI controller is the next goal. Today EVO plays notes 
 
 - `alive` lays the glass creature's shader over footage of a glass organism in six states, and the sound picks the state.
 - `alive-forms` plays footage of a glass organism in twenty-five states and lets the sound pick the state. A held chord splits its eye into twin mandala flowers, warp grows a chrome coral lattice, and drive turns the body black with red cores.
-- `alive-3d` is a live 3D organism drawn in real time with WebGL2. It keeps one eye inside one glass body. A note blooms the eye's petals, warp folds it into finer fractal layers, a chord adds nested rings, and drive turns it ruby and twists it into spirals. Bass rounds the body and stereo spread flattens it.
+- `alive-3d` is the default creature on a fresh install, a live 3D organism drawn in real time with WebGL2. At rest it keeps a faceted violet crystal iris inside a dark obsidian shell, and sound controls ease the shell open into glass. Cutoff closes the socket, wobble pulses the interior and lights an emerald band on the crest, resonance adds rainbow rings and raises the crystal crown, and warp twists teal folds around the pupil. Held chords bloom a mirrored mandala flower, drive shifts the body into molten ruby and hot chrome, bass rounds it, and stereo spread flattens it.
 - `alive-glow` is the footage creature with the light of its body spilling into the dark around it, brighter as the sound gets louder.
 - `glass` is the first creature, one WebGL2 shader over a painted body map.
-- `example` is about sixty lines and is the one to copy when you write your own.
+- `example` is 67 lines and is the one to copy when you write your own.
 
 ## What does your creature sound like?
 
@@ -182,7 +182,7 @@ Relative amounts are taken from the value a control has now. "Increase the attac
 - In the engine (`dsp/EvoCore.h`), oscillator offsets are derived from `ParamIds.h` with static_asserts. Modulation, ramps and envelope coefficients refresh every 32 samples (smooth LFO sweeps at 1/16). Envelopes respond on held notes, and all four run. Synced LFOs follow the host tempo. The multiband compressor is a three-band upward and downward design (heuristic), and both compressor modes are loudness-matched. Sub pan works, noise restarts per note, and oversized host blocks are processed in chunks.
 - For honesty, `lang/gen-schema.mjs` has a BUILT block listing exactly what the engine renders (the line under What works today). The validator answers "not built yet" for everything else, and `dsp/test/render_test.cpp` sweeps every built parameter and value and fails if a change is silent. Edit the BUILT block in the same commit as the engine.
 - In the language layer, `lang/session.mjs` is the one conversation pipeline, used by the page and the tests. The grammar reads number words, note values, "less/more/too much/again" on the last thing touched, LFO movement inside a clause, extremes by direction, steps in octaves, dB and ratios. It asks one question in place of a guess (and takes the next sentence as the answer), and reports every clause it did not understand. A clause lands whole or not at all. "Start over" resets to the initial patch as one undo step.
-- On the page, a click does not sculpt (8 px threshold). A drag is axis-locked (vertical for cutoff and FM, horizontal for width), echoed, and one undo step. The editor opens at 1120x700.
+- On the page, a click does not sculpt (8 px threshold). A drag locks to one axis across the four body zones listed under Drag the creature, prints an echo, and commits as one undo step. The editor opens at 1120x700.
 
 The decisions behind these are in `docs/adr/`.
 
@@ -235,7 +235,7 @@ node lang/macro-cases.mjs > build/macro_cases.txt
 clang++ -std=c++20 -O2 -I dsp dsp/test/macro_test.cpp -o build/macro_test && ./build/macro_test build/macro_cases.txt
 ```
 
-- `web/test/` tests `web/signals.mjs`, the recorded tracks and their rebuild (skipped without `clang++`), the glass creature's uniforms against reference formulas kept in the test, the glass creature's dormant breath, awake and tilt, the creature host, the creature contract across `creatures/list.mjs` (with fixtures that are meant to fail), the page build, `creatures/lab.html`, and the state rules of `alive-forms` against its trait table. `creature-render.test.mjs` draws creatures in headless Chrome through Playwright and checks real pixels (the footage edge, the alive-glow spill and its trait mapping, and an alive-forms hot form under drive), and is skipped when Playwright or Chrome is missing. `glow-bundle.test.mjs` checks that `creatures/alive-glow/effects.bundle.js` matches its source, skipped when `tools/3d-stack` has no packages installed.
+- `web/test/` tests `web/signals.mjs`, the recorded tracks and their rebuild (skipped without `clang++`), `web/page-controller.mjs` and the Analog Console, the Tier 2 Gemini schema adapter, the `alive-3d` motion model and trait coverage, the glass creature's uniforms against reference formulas kept in the test, the glass creature's dormant breath, awake and tilt, the creature host, the creature contract across `creatures/list.mjs` (with fixtures that are meant to fail), the page build, `creatures/lab.html`, and the state rules of `alive-forms` against its trait table. `creature-render.test.mjs` draws creatures in headless Chrome through Playwright and checks real pixels (the footage edge, the alive-glow spill and its trait mapping, an alive-forms hot form under drive, and alive-3d rendering, resize and context restore), and is skipped when Playwright or Chrome is missing. `glow-bundle.test.mjs` checks that `creatures/alive-glow/effects.bundle.js` matches its source, skipped when `tools/3d-stack` has no packages installed.
 - `lang/regress.mjs` runs sentences and console edits through `lang/session.mjs` and writes `lang/REGRESS-RESULTS.md`.
 - `render_test.cpp` measures single changes, sweeps every built static parameter and value ("built means audible"), and renders a modulation route into every built target from a global source and from velocity, failing if an accepted route is silent or a refused one is heard.
 - `rack_sweep_test.cpp` sweeps every built parameter and enum value of all sixteen rack modules on main, bus1 and bus2, checks each module against the bus that carries no signal, checks each splitter band, and renders a macro route into every number of every module. It takes about 75 seconds.
@@ -245,8 +245,8 @@ clang++ -std=c++20 -O2 -I dsp dsp/test/macro_test.cpp -o build/macro_test && ./b
 The last full run, on 2026-12-13, printed these result lines.
 
 ```
-web/test         tests 129, pass 129, fail 0, skipped 0
-lang/regress     504 passed, 0 failed
+web/test         tests 145, pass 145, fail 0, skipped 0
+lang/regress     809 passed, 0 failed
 render_test      624 changes tested, 0 silent, 0 skipped (no other built value)  PASS
                  214 accepted (0 silent), 52 refused (0 heard)  PASS
                  53 passed, 0 failed
