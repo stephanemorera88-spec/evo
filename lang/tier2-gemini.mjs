@@ -42,6 +42,7 @@ export async function askModel(sentence, ctx, opts = {}) {
     try {
       resp = await fetchFn(endpoint, {
         method: 'POST',
+        signal: ctx.signal,
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
         body: JSON.stringify(body),
       });

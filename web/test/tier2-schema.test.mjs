@@ -412,3 +412,30 @@ test('createGeminiAdapter handles missing key, HTTP errors, network errors, and 
   assert.deepEqual(norm[0].with, { g1: '-3' });
   assert.ok(Array.isArray(rawOps[0].with), 'normalizeModelOps must not mutate caller array');
 });
+
+test('a newer sentence supersedes an outstanding model request', async () => {
+  let finish;
+  const session = createSession(schema, { model: () => new Promise(resolve => { finish = resolve; }) });
+  const pending = sayAsync(session, 'give it cozy tape glow');
+  await sayAsync(session, 'attack to 60 ms');
+  finish({ ops: [{ op: 'set', target: 'env1.attack', value: 700 }] });
+  const result = await pending;
+  assert.equal(session.patch.env1.attack, 60);
+  assert.equal(session.history.length, 1);
+  assert.equal(result.discarded, true);
+});
+
+test('a model that ignores abort cannot apply after the deadline', async () => {
+  let finish, signal;
+  const session = createSession(schema, { model: (_, ctx) => new Promise(resolve => {
+    finish = resolve;
+    signal = ctx.signal;
+  }) });
+  const pending = sayAsync(session, 'give it cozy tape glow', { timeoutMs: 5 });
+  await new Promise(resolve => setTimeout(resolve, 25));
+  finish({ ops: [{ op: 'set', target: 'env1.attack', value: 700 }] });
+  const result = await pending;
+  assert.match(result.echo, /timed out/i);
+  assert.equal(signal.aborted, true);
+  assert.equal(session.history.length, 0);
+});

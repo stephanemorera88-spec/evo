@@ -665,6 +665,7 @@ export function createPageController(schema, opts = {}) {
       onThinking: (msg) => emitEcho(msg),
     });
 
+    if (r.discarded) return null;
     if (r.unparsed.length && !session.model) {
       r.echo += ' \u00b7 (open-ended requests need a model key: Cmd-K)';
     }
