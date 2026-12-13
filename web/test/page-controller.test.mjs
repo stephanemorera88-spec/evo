@@ -135,6 +135,24 @@ test('fresh instance restore pushes full resync and syncs default macro names', 
   assert.deepEqual(env.calls.macroNames[0], ctl.getMacroNames());
 });
 
+test('fresh instance defaults to alive-3d when available while saved sessions keep their creature choice', async () => {
+  const env = createFakeHost();
+  const ctl = makeController(env, { creatures: ['glass', 'alive-3d', 'example'] });
+  const res = await ctl.restore();
+  assert.equal(res.restored, false);
+  assert.equal(res.creature, 'alive-3d');
+  assert.equal(ctl.selectedCreature, 'alive-3d');
+
+  const prior = createSession(schema, { init: (p) => initFreshPatch(p, schema) });
+  const snapObj = JSON.parse(exportSession(prior));
+  snapObj.creature = 'glass';
+  const envSaved = createFakeHost({ savedSession: JSON.stringify(snapObj) });
+  const ctlSaved = makeController(envSaved, { creatures: ['glass', 'alive-3d', 'example'] });
+  const resSaved = await ctlSaved.restore();
+  assert.equal(resSaved.restored, true);
+  assert.equal(resSaved.creature, 'glass');
+});
+
 test('saved session and fallback patch restore preserve undo history, creature choice, pre-release names, and live host automation', async () => {
   // Build a session with an undo entry, conversational focus, and custom creature choice
   const prior = createSession(schema, { init: (p) => initFreshPatch(p, schema) });

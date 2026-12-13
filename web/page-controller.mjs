@@ -303,7 +303,8 @@ export function createPageController(schema, opts = {}) {
   });
   codec.ensurePatchShape(session.patch);
 
-  let selectedCreature = creatures[0];
+  const defaultCreature = creatures.includes('alive-3d') ? 'alive-3d' : creatures[0];
+  let selectedCreature = defaultCreature;
   let geminiKey = String(opts.initialGeminiKey ?? '').trim();
   const refreshModelAdapter = () => {
     session.model = geminiKey.length > 15 && typeof createModelAdapter === 'function'
@@ -994,7 +995,7 @@ export function createPageController(schema, opts = {}) {
   }
 
   async function selectCreature(name) {
-    selectedCreature = creatures.includes(name) ? name : creatures[0];
+    selectedCreature = creatures.includes(name) ? name : defaultCreature;
     if (await pushToHost([], null, true) < 0) return selectedCreature;
     emitEcho(`Creature: ${selectedCreature}`);
     return selectedCreature;
