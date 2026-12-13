@@ -394,6 +394,7 @@ uniform float u_heartbeat;
 uniform float u_crystals;
 uniform float u_spiral;
 uniform float u_spiralPh;
+uniform float u_warpLight;
 uniform float u_spinDir;
 uniform float u_partType;
 uniform float u_mudFog;
@@ -558,6 +559,8 @@ void main() {
   jewel += vec3(0.02, 0.60, 0.57) * vortexArms * u_spiral * u_aperture;
   float lid = smoothstep(0.12 + 0.78 * u_aperture, 0.36 + 0.87 * u_aperture, abs(lens.y));
   col = mix(col, jewel * (1.0 - 0.92 * lid), u_cool);
+  // Restore contrast inside the iris as the crystal and vortex crossfade.
+  col += u_warpLight * mask * (1.0 - lid) * (0.56 * col + 0.03 * coolCore);
   col *= 1.0 + 0.65 * u_filterPulse;
   col = applyMudAndAwake(col, vWorldPos, u_mudFog, u_eyeAwakeGain);
   float opacity = u_partType > 0.5 ? mix(1.0, 0.24 + 0.40 * fres, u_cool) : 1.0;
@@ -1038,6 +1041,7 @@ export function createAlive3DEngine(gl, canvas, glbUrl) {
     u_veinGlow: { value: 0.18 },
     u_spiral: { value: 0 },
     u_spiralPh: { value: 0 },
+    u_warpLight: { value: 0 },
     u_fieldGlow: { value: 0 },
     u_spinePulse: { value: new Vector2(0, 0) },
   };
@@ -1098,6 +1102,7 @@ export function createAlive3DEngine(gl, canvas, glbUrl) {
         u_warmth: u.u_warmth,
         u_spiral: u.u_spiral,
         u_spiralPh: u.u_spiralPh,
+        u_warpLight: u.u_warpLight,
         u_twist: u.u_twist,
         ...glassUniforms,
         u_spinDir: { value: spinDir },
@@ -1370,6 +1375,7 @@ export function createAlive3DEngine(gl, canvas, glbUrl) {
       u.u_veinGlow.value = state.veinGlow;
       u.u_spiral.value = state.spiral;
       u.u_spiralPh.value = state.spiralPh;
+      u.u_warpLight.value = state.warpLight * state.cool;
       u.u_fieldGlow.value = state.fieldGlow;
       u.u_spinePulse.value.set(state.spinePos, state.spineGlow);
 
