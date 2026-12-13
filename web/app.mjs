@@ -4,7 +4,7 @@
 import * as Juce from './juce.js';
 import { createGeminiAdapter } from '../lang/tier2-gemini.mjs';
 import CREATURES from '../creatures/list.mjs';
-import { createCreatureHost, capRenderSize } from './creature-host.mjs';
+import { createCreatureHost, capRenderSize, startRenderLoop } from './creature-host.mjs';
 import { createPageController } from './page-controller.mjs';
 import { mountAnalogConsole } from './analog-console.js';
 
@@ -466,7 +466,7 @@ async function boot() {
     heldKeys.clear();
     controller.releaseAllVoices();
   });
-  function renderLoop(nowMs) {
+  startRenderLoop((nowMs) => {
     const sig = controller.stepFrame(nowMs);
     if (!document.hidden) {
       const interval = lastFrame ? nowMs - lastFrame : 0;
@@ -478,10 +478,7 @@ async function boot() {
       creatureHost.draw(sig);
       timing.drawMs = performance.now() - start;
     }
-    requestAnimationFrame(renderLoop);
-  }
-
-  requestAnimationFrame(renderLoop);
+  }, (error) => host.log(`Frame failed: ${error?.stack ?? error}`));
 }
 
 boot();

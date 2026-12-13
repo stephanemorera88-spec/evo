@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createCreatureHost, MAX_RENDER_PIXELS, capRenderSize } from "../creature-host.mjs";
+import { createCreatureHost, MAX_RENDER_PIXELS, capRenderSize, startRenderLoop } from "../creature-host.mjs";
 import { screenZoneAt } from "../zones.mjs";
 
 function setup(factories) {
@@ -156,4 +156,19 @@ test("capRenderSize keeps backing sizes within MAX_RENDER_PIXELS while preservin
   const stage5k = capRenderSize(5120, 1670);
   assert.ok(stage5k.width * stage5k.height <= MAX_RENDER_PIXELS);
   assert.ok(Math.abs(stage5k.width / stage5k.height - 5120 / 1670) < 0.002);
+});
+
+test("a failing frame logs once and never stops the render loop", () => {
+  const frames = [], errors = [], draws = [];
+  startRenderLoop((time) => {
+    if (time < 3) throw new Error("step failed");
+    draws.push(time);
+  }, (error) => errors.push(error.message), (callback) => frames.push(callback));
+  for (const time of [1, 2, 3]) {
+    assert.equal(frames.length, 1);
+    frames.shift()(time);
+  }
+  assert.deepEqual(errors, ["step failed"]);
+  assert.deepEqual(draws, [3]);
+  assert.equal(frames.length, 1);
 });
