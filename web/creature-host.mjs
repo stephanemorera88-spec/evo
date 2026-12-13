@@ -83,3 +83,21 @@ export function createCreatureHost({ factories, fallback, freshCanvas, onFailure
     },
   };
 }
+
+// Report the first failure without flooding the native log at frame rate.
+export function startRenderLoop(draw, report, schedule = requestAnimationFrame) {
+  let reported = false;
+  function frame(time) {
+    try {
+      draw(time);
+    } catch (error) {
+      if (!reported) {
+        reported = true;
+        report(error);
+      }
+    } finally {
+      schedule(frame);
+    }
+  }
+  schedule(frame);
+}
