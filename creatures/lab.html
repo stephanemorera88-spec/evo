@@ -204,7 +204,7 @@
   <script type="module">
     import CREATURES from "./list.mjs";
     import { TRACKS } from "./tracks/tracks.mjs";
-    import { createCreatureHost } from "../web/creature-host.mjs";
+    import { createCreatureHost, capRenderSize } from "../web/creature-host.mjs";
     import { parseTrack, createTrackPlayer, FRAME_RATE } from "../web/tracks.mjs";
 
     const SCALAR_ROWS = [
@@ -333,8 +333,9 @@
     function sizeCanvas(cv) {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const r = stageWrap.getBoundingClientRect();
-      cv.width = Math.max(1, Math.floor(r.width * dpr));
-      cv.height = Math.max(1, Math.floor(r.height * dpr));
+      const { width, height } = capRenderSize(r.width * dpr, r.height * dpr);
+      cv.width = width;
+      cv.height = height;
     }
 
     function freshCanvas() {

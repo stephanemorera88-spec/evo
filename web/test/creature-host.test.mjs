@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createCreatureHost } from "../creature-host.mjs";
+import { createCreatureHost, MAX_RENDER_PIXELS, capRenderSize } from "../creature-host.mjs";
 import { screenZoneAt } from "../zones.mjs";
 
 function setup(factories) {
@@ -140,4 +140,20 @@ test("paused motion holds its phases and spiral harmonics stay continuous throug
     prev = { ...next };
   }
   assert.ok(wraps >= 3);
+});
+
+test("capRenderSize keeps backing sizes within MAX_RENDER_PIXELS while preserving aspect ratio", () => {
+  assert.equal(MAX_RENDER_PIXELS, 2_200_000);
+  assert.deepEqual(capRenderSize(1120, 700), { width: 1120, height: 700 });
+  assert.deepEqual(capRenderSize(1920, 1080), { width: 1920, height: 1080 });
+  assert.deepEqual(capRenderSize(0, -4), { width: 1, height: 1 });
+
+  const retina = capRenderSize(2748, 1752);
+  assert.deepEqual(retina, { width: 1857, height: 1184 });
+  assert.ok(retina.width * retina.height <= MAX_RENDER_PIXELS);
+  assert.ok(Math.abs(retina.width / retina.height - 2748 / 1752) < 0.001);
+
+  const stage5k = capRenderSize(5120, 1670);
+  assert.ok(stage5k.width * stage5k.height <= MAX_RENDER_PIXELS);
+  assert.ok(Math.abs(stage5k.width / stage5k.height - 5120 / 1670) < 0.002);
 });
