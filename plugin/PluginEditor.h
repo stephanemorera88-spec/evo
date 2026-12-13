@@ -6,7 +6,7 @@ class EvoEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
     explicit EvoEditor (EvoProcessor&);
-    ~EvoEditor() override = default;
+    ~EvoEditor() override;
 
     void paint (juce::Graphics&) override;
     void resized() override;

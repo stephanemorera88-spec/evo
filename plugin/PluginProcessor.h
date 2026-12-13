@@ -74,6 +74,7 @@ public:
     juce::String getSessionJson() const { const juce::ScopedLock lock (editLock); return sessionJson; }
     evo::Features features() const { return core.getFeatures(); }
     float hostParamValue (int slot) const;
+    void releasePageNotes() noexcept;
     bool queueNote (int note, float velocity) noexcept;
 
 private:

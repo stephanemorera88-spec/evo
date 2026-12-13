@@ -89,6 +89,13 @@ bool EvoProcessor::queueNote (int note, float velocity) noexcept
     return true;
 }
 
+void EvoProcessor::releasePageNotes() noexcept
+{
+    // queueNote reserved a release slot for every accepted pitch.
+    for (int pitch = 0; pitch < 128; ++pitch)
+        if (auditionHeld[(size_t) pitch]) queueNote (pitch, 0.f);
+}
+
 void EvoProcessor::syncHostParamsToCore() noexcept
 {
     // Never spin waiting for host notifications. If the editor is publishing,
