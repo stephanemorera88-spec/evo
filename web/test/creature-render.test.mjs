@@ -174,3 +174,31 @@ test("alive-3d loads its organism and draws a lit scene without shader errors", 
   assert.doesNotMatch(renderer.consoleText().slice(start), /pageerror:|shader error|VALIDATE_STATUS false/i);
   assert.ok(frame.meanLuma(160, 90, 479, 269) > 1, "central region is black");
 });
+
+test("alive-3d keeps a lit centre through tiny and oversized resizes", async (t) => {
+  if (skipWithoutBrowser(t)) return;
+  const samples = await renderer.evaluate(async () => {
+    const create = (await import("/creatures/alive-3d/creature.js")).default;
+    const canvas = document.createElement("canvas");
+    const creature = create(canvas);
+    await creature.ready;
+    const gl = canvas.getContext("webgl2");
+    const limit = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
+    try {
+      return [[0, 0], [1, 1], [2, 3], [limit + 1, 128], [320, 200]].map(([w, h]) => {
+        canvas.width = w;
+        canvas.height = h;
+        creature.draw({ dt: 1 / 60, awake: 1, level: 0.1, warp: 0.6 });
+        const pixel = new Uint8Array(4);
+        gl.readPixels(gl.drawingBufferWidth >> 1, gl.drawingBufferHeight >> 1, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+        return { w, h, rgb: pixel[0] + pixel[1] + pixel[2], error: gl.getError() };
+      });
+    } finally {
+      creature.dispose();
+    }
+  });
+  for (const { w, h, rgb, error } of samples) {
+    assert.equal(error, 0, w + "x" + h);
+    assert.ok(rgb > 0 && rgb < 765, w + "x" + h);
+  }
+});

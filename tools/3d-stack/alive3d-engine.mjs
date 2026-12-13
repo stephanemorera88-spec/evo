@@ -1233,8 +1233,9 @@ export function createAlive3DEngine(gl, canvas, glbUrl) {
   composer.addPass(new EffectPass(camera, bloom));
 
   let disposed = false;
-  let width = 0;
-  let height = 0;
+  const maxSide = Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
+  let width = -1;
+  let height = -1;
 
   const load = new AbortController();
 
@@ -1336,8 +1337,14 @@ export function createAlive3DEngine(gl, canvas, glbUrl) {
       if (disposed) return;
 
       if (canvas.width !== width || canvas.height !== height) {
-        width = Math.max(1, canvas.width);
-        height = Math.max(1, canvas.height);
+        // The browser can shrink the drawing buffer without changing the
+        // canvas attributes. Keep the half-float passes within that buffer.
+        const w = Math.max(1, canvas.width);
+        const h = Math.max(1, canvas.height);
+        const scale = Math.min(1, maxSide / Math.max(w, h),
+          gl.drawingBufferWidth / w, gl.drawingBufferHeight / h);
+        width = Math.max(1, Math.floor(w * scale));
+        height = Math.max(1, Math.floor(h * scale));
         renderer.setSize(width, height, false);
         composer.setSize(width, height, false);
         interiorTarget.setSize(Math.max(64, Math.floor(width * 0.65)), Math.max(64, Math.floor(height * 0.65)));
