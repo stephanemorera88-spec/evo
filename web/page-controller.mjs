@@ -457,6 +457,7 @@ export function createPageController(schema, opts = {}) {
   }
 
   function releaseAllVoices() {
+    holdLatchEnabled = false;
     for (const key of [...activeVoices.keys()]) releaseVoice(key);
   }
 
