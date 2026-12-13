@@ -66,10 +66,22 @@ Every value is `0` to `1` unless noted below:
 - `lfoLead`: index `0` to `9` of the strongest LFO modulation row that is not bypassed, or `-1` when none is active.
 - `tempo`: host tempo in beats per minute.
 - `drive`, `cutoff`, `resonance`, `warp`: distortion amount, Filter 1 openness, filter resonance, and oscillator warp amount.
-- `space`, `squeeze`: reverb and delay mix amount, and compressor amount, from the first slots that are not bypassed.
+- `warmth` and `drift` give the effective analog saturation and pitch instability, falling back to the patch value or `0`.
+- `detune` gives the strongest active unison detune across enabled oscillators, or `0` at rest.
+- `rackCutoff` gives the wet-weighted low-pass aperture of the rack filter, or `1` when none is active.
+- `wobble` gives the scaled LFO 1 modulation depth on the wet rack filter cutoff (four times the engine depth, capped at `1`), or `0`.
+- `lfoRate` gives LFO 1's free rate mapped logarithmically from `0.1` to `24` Hz, falling back to the patch rate or `2` Hz.
+- `space`, `squeeze`: reverb, delay, and Bode frequency shifter mix amount, and compressor amount, preferring the engine's effective value when present.
 - `edge`: the engine's edge feature, from oscillator A's wavetable position and warp amount.
 - `formant`: `1` when Filter 1 is on and is the formant type, otherwise `0`.
 - `spread`: the dimension mix of the first `hyper` slot that is not bypassed.
+- `warmth`, `drift`: analog saturation and analog pitch drift.
+- `detune`: the strongest unison detune among the sounding voices.
+- `rackCutoff`: how open the rack low-pass filter is, `1` when there is none.
+- `wobble`: how far LFO 1 moves the rack filter cutoff.
+- `lfoRate`: the LFO 1 free rate setting, on a logarithmic scale from 0.1 to 24 Hz.
+
+The last six, and `drive`, `cutoff`, `resonance`, `warp`, `space` and `spread`, are the engine's effective values after modulation when the plugin publishes them. The full definitions are in `docs/creature-contract.md`.
 - `pointerX`, `pointerY`: the pointer position from `0` to `1` across the canvas from the top left, or `-1` for both when the pointer is outside it.
 - `mud`, `phase`, `strain`: heuristic mix flaw levels for low-mid mud, low-end stereo phase cancellation, and over-compressed crest strain.
 
