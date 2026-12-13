@@ -393,3 +393,16 @@ test('createEngineCodec is fully parameterized by any schema without hardcoded c
   const emptyFx = createEngineCodec({ params: [], catalogs: { modSources: [] }, templates: {} });
   assert.equal(emptyFx.MAX_SLOT_PARAMS, 0);
 });
+
+test('unresolved matrix rows cannot block subsequent structural edits', () => {
+  const patch = validate.defaultPatch(schema);
+  patch.matrix.push(
+    { source: 'lfo1', target: 'fx.main[9].mix', amount: 0.2 },
+    { source: 'macro2', target: 'oscA.level', amount: 0.4 },
+  );
+  const valid = paramIndex(schema, 'oscA.level');
+  for (const payload of [encodeResync(schema, patch), encodeSessionResult(schema, patch, { structural: true })]) {
+    assert.deepEqual(payload.rack.rows.map(row => row.target), [valid]);
+  }
+  assert.equal(patch.matrix.length, 2);
+});

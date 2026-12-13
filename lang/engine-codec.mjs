@@ -213,7 +213,7 @@ export function allWrites(schema, patch, rampMs = 0, onRefused = NOOP) {
 
 // Rack slots by bus and matrix rows in the engine's numeric form.
 // onRefused(label, value, 'rack') is called for a value the engine has no meaning for; the default value goes in its place.
-export function engineRack(schema, patch, onRefused = NOOP) {
+export function engineRack(schema, patch, onRefused = NOOP, keepUnresolved = false) {
   const meta = getMeta(schema);
   const slots = [];
   for (let b = 0; b < ENGINE_BUSES.length; b++) {
@@ -255,7 +255,13 @@ export function engineRack(schema, patch, onRefused = NOOP) {
       bypass: !!r.bypass,
     };
   });
-  return { slots, rows };
+  // Keep orphaned rows editable in the patch. A negative target rejects the entire native batch.
+  if (keepUnresolved) return { slots, rows };
+  return { slots, rows: rows.filter((row, i) => {
+    if (row.target >= 0) return true;
+    onRefused(`matrix[${i}].target`, patch.matrix[i].target, 'matrix');
+    return false;
+  }) };
 }
 
 // Every static parameter the engine reads, as [index, value]; strings and refused values are left out.
@@ -307,7 +313,7 @@ export function formatSpecLines(schema, patch, opts = {}) {
   for (const [i, v] of engineStatics(schema, patch, onRefused)) {
     lines.push(`S ${i} ${v}`);
   }
-  const rack = engineRack(schema, patch, onRefused);
+  const rack = engineRack(schema, patch, onRefused, true);
   for (const s of rack.slots) {
     lines.push(`K ${s.type} ${s.bus} ${s.band} ${s.p.length}${s.p.length ? ' ' + s.p.join(' ') : ''}`);
   }
