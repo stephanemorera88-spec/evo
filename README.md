@@ -4,7 +4,7 @@
 
 Created by [Stephane Morera](https://stephanemorera.com). Free and open source.
 
-I came up with EVO, designed it and directed every decision. AI models wrote the code, and I say that loud and proud.
+Created by Stephane Morera, built with Claude Code, Gemini and Codex.
 
 EVO is a synthesizer plugin for macOS, built as a VST3 and a standalone app, whose interface is an animated creature. You shape the sound by typing plain sentences such as "brighter" or "put the wobble rate on macro 3", and the creature moves with what the plugin measures in the audio.
 
@@ -33,7 +33,7 @@ For example, press on the eye and drag upward. The label reads `CORE · Warmth 4
 
 ## What works today
 
-On 2026-12-09 the schema generator printed this line about the engine.
+On 2026-12-13 the schema generator printed this line about the engine.
 
 ```
 built in the engine: 269 of 327 static parameters, 16 of 16 rack modules, buses main, bus1, bus2, 34 of 34 modulation sources
@@ -41,7 +41,7 @@ built in the engine: 269 of 327 static parameters, 16 of 16 rack modules, buses 
 
 The validator answers "not built yet" for anything outside that list. Test results from the same day follow.
 
-- The web and creature suite printed 119 tests, 119 passed, 0 failed.
+- The web and creature suite printed 129 tests, 129 passed, 0 failed.
 - The language suite printed "504 passed, 0 failed".
 - The render test printed "53 passed, 0 failed". It swept 624 built parameter changes with 0 silent, and of 214 accepted modulation routes 0 were silent.
 - The rack sweep tested 1098 changes across the main bus, bus1 and bus2 with 0 silent, and 76 macro routes into module parameters with 0 silent.
@@ -56,6 +56,7 @@ Live performance with a MIDI controller is the next goal. Today EVO plays notes 
 
 ## The creatures
 
+- `alive` lays the glass creature's shader over footage of a glass organism in six states, and the sound picks the state.
 - `alive-forms` plays footage of a glass organism in twenty-five states and lets the sound pick the state. A held chord splits its eye into twin mandala flowers, warp grows a chrome coral lattice, and drive turns the body black with red cores.
 - `alive-3d` is a live 3D organism drawn in real time with WebGL2. It keeps one eye inside one glass body. A note blooms the eye's petals, warp folds it into finer fractal layers, a chord adds nested rings, and drive turns it ruby and twists it into spirals. Bass rounds the body and stereo spread flattens it.
 - `alive-glow` is the footage creature with the light of its body spilling into the dark around it, brighter as the sound gets louder.
@@ -149,15 +150,16 @@ node lang/gen-cpp.mjs           # writes dsp/ParamIds.h
 node lang/build-manifest.mjs    # writes web/manifest.txt and creatures/list.mjs
 node creatures/tracks/build.mjs # writes the recorded tracks in creatures/tracks/ (needs clang++)
 node tools/3d-stack/build-glow.mjs # writes creatures/alive-glow/effects.bundle.js (needs npm install in tools/3d-stack)
+node tools/3d-stack/alive3d-build.mjs # writes creatures/alive-3d/engine.bundle.js (needs npm install in tools/3d-stack)
 node tools/alive-forms/cut-forms.mjs # writes creatures/alive-forms/forms.mp4 and segments.mjs (needs ffmpeg)
 ```
 
 ## How the pieces talk
 
-- The audio thread writes `rms`, `peak` and `activeVoices` atomics and reads `level` and `edge` atomics.
+- The audio thread measures the output in complete 60 Hz windows and publishes the latest window, with the effective values after modulation, through a lock-free snapshot (`evo::Latest` in `dsp/Telemetry.h`). It reads the nine host parameters at the start of each block.
 - An editor timer (60 Hz) emits a `features` event into the page with those numbers.
 - The page calls native functions `applyEdits([{param, value}])`, `noteOn(note, vel)` and `noteOff(note)`.
-- Notes go through a `MidiMessageCollector` into `processBlock`.
+- MIDI from the host is rendered sample-accurately inside `processBlock`. Notes played from the page go through a bounded lock-free queue that always keeps room to release every held note.
 - The page is served from binary data through the resource provider (`/` and `/juce.js`).
 
 ## Language layer
@@ -242,10 +244,10 @@ clang++ -std=c++20 -O2 -I dsp dsp/test/macro_test.cpp -o build/macro_test && ./b
 - `macro_test.cpp` renders the cases `lang/macro-cases.mjs` writes. It fails if the fresh patch with every macro at 0 differs from the starting patch without macros, if a default macro alone is not heard or sounds like another, if any macro alone or all eight at full go over 0 dBFS or give a non-finite sample, if the plugin's generated fresh state differs from the language layer's, or if a macro sentence's macro is not heard.
 - `move_render_test.cpp` renders the cases `lang/move-cases.mjs` writes, the patch after each named move with and without each clause of its description, and fails if a clause is not heard, if `brighter` lowers the spectral centroid or if `darker` raises it.
 
-The last full run, on 2026-12-09, printed these result lines.
+The last full run, on 2026-12-13, printed these result lines.
 
 ```
-web/test         tests 119, pass 119, fail 0, skipped 0
+web/test         tests 129, pass 129, fail 0, skipped 0
 lang/regress     504 passed, 0 failed
 render_test      624 changes tested, 0 silent, 0 skipped (no other built value)  PASS
                  214 accepted (0 silent), 52 refused (0 heard)  PASS

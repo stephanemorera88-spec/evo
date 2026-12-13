@@ -148,9 +148,8 @@
   <div class="pitch">
     <h1>Your synth comes to life.</h1>
     <p class="lead">The creature is the instrument.</p>
-    <p class="sub">EVO is an open source VST3 synth and standalone app for macOS. You shape the sound by typing a sentence or by dragging the creature, and it is running live in your browser. Move your pointer over it.</p>
-    <p class="by">Created by <a href="https://stephanemorera.com">Stephane Morera</a>. Free and open source.</p>
-    <p class="by">I came up with EVO, designed it and directed every decision. AI models wrote the code, and I say that loud and proud.</p>
+    <p class="sub">EVO is an open source VST3 synth and standalone app for macOS. You shape the sound by typing a sentence or by dragging the creature, and it is running live in your browser. Move your pointer over it, or drag a finger sideways across it.</p>
+    <p class="by">Created by <a href="https://stephanemorera.com">Stephane Morera</a>, built with Claude Code, Gemini and Codex. Free and open source.</p>
     <div class="row">
       <a class="btn" href="https://github.com/stephanemorera88-spec/evo">Get the code</a>
       <a class="btn ghost" href="#demo">Hear it played</a>
@@ -178,19 +177,19 @@
     </ul>
   </section>
 
-  <section>
+  <section id="demo">
     <figure>
-      <video controls playsinline loading="lazy" preload="none" width="1280" height="794" poster="docs/evo-wobble.jpg">
-        <source src="docs/evo-wobble.mp4" type="video/mp4">
-        <a href="docs/evo-wobble.mp4">Download the 28 second clip</a>
+      <video controls playsinline preload="none" width="1280" height="816" poster="docs/evo-type-and-flip-2026-12-13.jpg">
+        <source src="docs/evo-type-and-flip-2026-12-13.mp4" type="video/mp4">
+        <a href="docs/evo-type-and-flip-2026-12-13.mp4">Download the 34 second clip</a>
       </video>
-      <figcaption>About 16 seconds in, you hear "make it wobble" being dictated into the text box. Enter is pressed and the sound starts to wobble. Recorded in the room.</figcaption>
+      <figcaption>Recorded on 13 December in the standalone app and played by hand. The creature starts as a purple crystal eye in blue glass. At 5 seconds "distortion" is typed into the sentence bar, and within four seconds the creature is molten orange with a metal turbine iris. At 16 seconds "wobble" is typed in. At 22 seconds the view cuts to the Analog Console with no sound, and at 26 seconds it flips back to the creature as the sound comes in. A white starburst follows at 30 seconds.</figcaption>
     </figure>
   </section>
 
   <section>
     <h2>Drag the creature like a knob</h2>
-    <p>In the plugin, click anywhere on the creature and slide. That part of its body works like a knob, a label names the control and its value while you drag, and the creature changes with the sound. Hover over the creature at the top of this page to see the four zones.</p>
+    <p>In the plugin, click anywhere on the creature and slide. That part of its body works like a knob, a label names the control and its value while you drag, and the creature changes with the sound. Hover over the creature at the top of this page, or drag a finger sideways across it, to see the four zones.</p>
     <div class="tablewrap">
       <table>
         <thead><tr><th>Where you drag</th><th>Up and down</th><th>Side to side</th></tr></thead>
@@ -204,14 +203,14 @@
     </div>
   </section>
 
-  <section id="demo">
-    <h2>Hear it played</h2>
+  <section>
+    <h2>Played by hand</h2>
     <figure>
-      <video controls playsinline loading="lazy" preload="none" width="1280" height="794" poster="docs/evo-alive-3d.jpg">
-        <source src="docs/evo-demo.mp4" type="video/mp4">
-        <a href="docs/evo-demo.mp4">Download the 28 second demo</a>
+      <video controls playsinline preload="none" width="1280" height="816" poster="docs/evo-colour-2026-12-13.jpg">
+        <source src="docs/evo-colour-2026-12-13.mp4" type="video/mp4">
+        <a href="docs/evo-colour-2026-12-13.mp4">Download the 20 second clip</a>
       </video>
-      <figcaption>28 seconds of EVO in the standalone app. More eyes open as notes are held, and the coral lattice grows with the warp amount. The sound was recorded in the room.</figcaption>
+      <figcaption>It starts near dark. The purple crystal eye appears about 2 seconds in, then blue glass over orange. Recorded on 13 December in the standalone app and played by hand.</figcaption>
     </figure>
   </section>
 
@@ -222,7 +221,11 @@
       <p class="dim">A DAW or a hardware controller reaches the eight macros and the master level.</p>
     </div>
     <figure>
-      <img class="shot" src="docs/evo-analog-console.jpg" width="1600" height="993" loading="lazy" alt="The Analog Console view of EVO, with oscillators, a filter, macros, an envelope and an LFO.">
+      <video controls playsinline preload="none" width="1280" height="816" poster="docs/evo-console-to-creature-2026-12-13.jpg">
+        <source src="docs/evo-console-to-creature-2026-12-13.mp4" type="video/mp4">
+        <a href="docs/evo-console-to-creature-2026-12-13.mp4">Download the 12 second clip</a>
+      </video>
+      <figcaption>Four seconds of the Analog Console, then the flip back to the creature and the starburst. Recorded on 13 December in the standalone app.</figcaption>
     </figure>
   </section>
 
@@ -332,6 +335,24 @@ cmake --build build --target EVO_Standalone EVO_VST3 -j 8</code></pre>
     let raf = 0;
     let lastTick = 0;
     let carry = 0;
+    let stopped = false;
+
+    // The creature fetches its engine and 3D model after it is created. If either fails, or both have
+    // not arrived in 20 seconds on a slow connection, show the still in place of a black stage.
+    function stop(reason, err) {
+      if (stopped) return;
+      stopped = true;
+      if (raf) { cancelAnimationFrame(raf); raf = 0; }
+      console.warn(`EVO site: ${reason}, showing a still`, err);
+      try { creature.dispose(); } catch {}
+      showStill();
+    }
+    const READY_TIMEOUT_MS = 20000;
+    let readyTimer = 0;
+    Promise.race([
+      Promise.resolve(creature.ready),
+      new Promise((_, reject) => { readyTimer = setTimeout(() => reject(new Error("timed out")), READY_TIMEOUT_MS); }),
+    ]).then(() => clearTimeout(readyTimer), (err) => { clearTimeout(readyTimer); stop("live creature did not load", err); });
 
     async function load(id) {
       if (!cache.has(id)) {
@@ -369,7 +390,7 @@ cmake --build build --target EVO_Standalone EVO_VST3 -j 8</code></pre>
 
     function tick(now) {
       raf = 0;
-      if (!visible) return;
+      if (!visible || stopped) return;
       const dt = Math.min(0.1, (now - lastTick) / 1000 || 0);
       lastTick = now;
       if (player && player.length) {
@@ -387,8 +408,7 @@ cmake --build build --target EVO_Standalone EVO_VST3 -j 8</code></pre>
         }
         if (sig) {
           try { creature.draw(sig); } catch (err) {
-            console.warn("EVO site: creature stopped drawing", err);
-            showStill();
+            stop("creature stopped drawing", err);
             return;
           }
         }
@@ -397,7 +417,7 @@ cmake --build build --target EVO_Standalone EVO_VST3 -j 8</code></pre>
     }
 
     function run() {
-      if (!raf && visible) { lastTick = performance.now(); raf = requestAnimationFrame(tick); }
+      if (!raf && visible && !stopped) { lastTick = performance.now(); raf = requestAnimationFrame(tick); }
     }
 
     canvas.addEventListener("pointermove", (e) => {

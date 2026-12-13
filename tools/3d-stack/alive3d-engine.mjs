@@ -62,7 +62,7 @@ vec3 applyMudAndAwake(vec3 col, vec3 worldPos, float mudFog, float awakeGain) {
 }
 `;
 
-// 0. Surrounding Space Fractal Spiral & Fern Field (Clip 5: frost-white fractal ferns/spirals + glowing buds)
+// 0. Surrounding space: frost-white fractal ferns and spirals with glowing buds
 const FIELD_VERT = `
 varying vec2 vUv;
 varying vec3 vWorldPos;
@@ -469,7 +469,7 @@ void main() {
                 + irisFiberCol * irisFibers * (0.52 + 0.38 * u_crystals)
                 + filigreeCol * mandalaLines * (0.58 + 0.75 * u_crystals);
 
-  // Bass molten-amber plasma orb swell (concepts/sheet.png #2: golden-amber fiery filigree sphere!)
+  // Bass swells a molten amber plasma orb with golden filigree
   if (bassWarm > 0.01) {
     float plasma = mineralNoise(vec3(vRawPos.xy * 7.5, u_heartbeat * 2.5));
     float goldFilaments = pow(max(0.0, 1.0 - abs(sin(ang * 7.0 + plasma * 3.4 - r * 5.0))), 7.0);
@@ -478,8 +478,8 @@ void main() {
     coolCore = mix(coolCore, amberOrb + vec3(1.6, 1.0, 0.3) * mandalaLines * 0.5, bassWarm * 0.86);
   }
 
-  // Hot variation: red iris vein-ring at low spiral (Clip 3/5 opening), swirling into crisp counter-rotating
-  // molten magma logarithmic vortex spirals as u_spiral rises (Clip 3/5 mid & concepts/sheet.png #5!)
+  // Hot variation: a red iris vein ring at low spiral, swirling into molten logarithmic vortex
+  // spirals as u_spiral rises
   float logR = log(r + 0.085);
   float spAng1 = ang * 2.0 - logR * 5.6 * u_spinDir - u_spiralPh * 2.2 * u_spinDir;
   float spAng2 = ang * 4.0 - logR * 11.2 * u_spinDir - u_spiralPh * 4.4 * u_spinDir + 0.8;
@@ -811,7 +811,7 @@ void main() {
   vec3 glintCol = mix(vec3(1.04, 1.08, 1.22), vec3(1.85, 0.82, 0.40), u_heat * 0.75);
   vec3 directSpec = glintCol * (specKey * (1.55 + 0.65 * u_skin) + specRim * 0.78);
 
-  // 1. Clear Dark-Backed Refractive Water-Glass (creatures/glass/albedo.jpg & concepts/sheet.png #1!)
+  // 1. Clear dark-backed refractive water glass
   vec2 screenUv = gl_FragCoord.xy / max(vec2(1.0), u_resolution);
   vec2 refrBase = vViewNormal.xy * (u_isArc > 0.5 ? 0.082 : (0.064 + 0.026 * u_viscosity));
   // Pull the optical focus inward when fine folds form below the glass.
@@ -868,7 +868,7 @@ void main() {
                  + chromeSilhouetteRim
                  + directSpec * 1.18;
 
-  // Warm golden inner-bezel reflection on heavy bass (concepts/sheet.png #2!)
+  // Warm golden inner-bezel reflection on heavy bass
   float portalRim = exp(-square((length(vWorldPos.xy) - 0.42) / 0.18));
   chromeCol += vec3(1.38, 0.74, 0.14) * portalRim * max(0.0, u_heartbeat - 0.38) * (1.0 - u_heat) * 1.15;
 
@@ -993,7 +993,7 @@ export function createAlive3DEngine(gl, canvas, glbUrl) {
     u_spinePulse: { value: new Vector2(0, 0) },
   };
 
-  // Surrounding 3D frost-fractal space plane behind the creature (Clip 5)
+  // Surrounding 3D frost-fractal space plane behind the creature
   const fieldGeo = new PlaneGeometry(5.6, 3.3);
   const fieldMat = new ShaderMaterial({
     uniforms: {
