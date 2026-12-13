@@ -441,10 +441,10 @@ export function createPageController(schema, opts = {}) {
   let lastSentenceAt = -Infinity;
 
   function triggerVoice(noteId, midiNote, velocity = 0.85) {
-    if (activeVoices.has(noteId)) {
-      try { host.noteOff?.(activeVoices.get(noteId)); } catch {}
-    }
+    releaseVoice(noteId);
+    const sounding = [...activeVoices.values()].includes(midiNote);
     activeVoices.set(noteId, midiNote);
+    if (sounding) return;
     try { host.noteOn?.(midiNote, velocity); } catch {}
   }
 
@@ -452,6 +452,7 @@ export function createPageController(schema, opts = {}) {
     if (!activeVoices.has(noteId)) return;
     const midi = activeVoices.get(noteId);
     activeVoices.delete(noteId);
+    if ([...activeVoices.values()].includes(midi)) return;
     try { host.noteOff?.(midi); } catch {}
   }
 

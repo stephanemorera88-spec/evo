@@ -82,6 +82,11 @@ private:
     // Only the message-thread producer touches the release reservations.
     std::array<bool, 128> auditionHeld {};
     int reservedReleases = 0;
+
+    // Audio thread only. A shared pitch has one sounding voice, even in mono.
+    enum Source : unsigned char { page = 1, midiInput = 2 };
+    std::array<unsigned char, 128> owners {};
+    void dispatchNote (Source, int pitch, float velocity) noexcept;
     mutable juce::CriticalSection editLock; // only editor and state operations
     std::atomic<unsigned> editSequence { 0 };
     static bool decodeRack (const juce::var&, evo::RackSpec&);

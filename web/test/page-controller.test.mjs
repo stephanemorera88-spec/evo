@@ -860,3 +860,16 @@ test('cancelling a sent sculpt preview restores the audio patch and releases its
   assert.equal(env.calls.edits.at(-1).patchJson, before);
   assert.equal(env.calls.notesOff.length, 1);
 });
+
+test('Hold C2 survives the release of an overlapping page audition', async () => {
+  const env = createFakeHost();
+  const ctl = makeController(env);
+  await ctl.submitSentence('attack to 60 ms');
+  assert.equal(env.calls.notesOn[0].note, 36);
+  ctl.toggleHoldLatch();
+  env.advanceMs(1650);
+  env.flushDueTimers();
+  assert.deepEqual(env.calls.notesOff, []);
+  ctl.toggleHoldLatch();
+  assert.deepEqual(env.calls.notesOff, [{ note: 36 }]);
+});
