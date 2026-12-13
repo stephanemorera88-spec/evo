@@ -168,6 +168,8 @@ vec3 glassChambers(vec2 p, vec3 base, vec3 mineral) {
   float cut = cos(6.0 * a + 2.0 * d);
   float relief = 0.5 + 0.5 * cos(18.0 * d + 1.8 * cut);
   vec3 tint = mix(vec3(0.83, 0.44, 0.24), vec3(0.44, 0.90, 1.2), facets);
+  // Let the opening pulse through without bleaching a held or closing filter.
+  tint = mix(tint, vec3(1.0), 0.90 * max(u_filterPulse, 0.0));
   vec3 col = base * tint + vec3(0.018, 0.017, 0.067) * (0.5 + relief);
   // Faceted cleavage planes catch light at sharply changing angles.
   float prism = abs(fract(3.2 * d + 0.18 * cut) - 0.5);
@@ -1357,7 +1359,7 @@ export function createAlive3DEngine(gl, canvas, glbUrl) {
       u.u_warmth.value = state.warmth;
       u.u_resonance.value = state.resonance;
       u.u_twist.value = state.twist;
-      const cool = state.cool;
+      const cool = state.cool * state.reveal;
       u.u_wingSpan.value = state.wingSpan;
       u.u_cool.value = cool;
       u.u_aperture.value = state.aperture;
@@ -1387,7 +1389,8 @@ export function createAlive3DEngine(gl, canvas, glbUrl) {
 
       fieldMesh.visible = state.fieldGlow > 0.01;
 
-      u.u_fold.value.set(state.foldDepth, state.chord, state.facets, state.droplets);
+      const depth = state.relief * (1 - state.reveal) + state.foldDepth * state.reveal;
+      u.u_fold.value.set(depth, state.chord, state.facets, state.droplets);
       u.u_bend.value = state.bend;
 
       const az = -state.camRotX * 0.84 + 0.048 * Math.sin(state.idlePh);

@@ -127,7 +127,9 @@ test('awake silence holds dry motion clocks, then sound, warp and space wake the
   const sounding = advance({});
   assert.ok(sounding.flowPh > 0);
   assert.equal(sounding.spiralPh, 0);
-  assert.equal(sounding.beadPh, 0);
+  assert.ok(sounding.beadPh > 0, 'resting crystal beads follow the sounding eye');
+  const still = advance({ level: 0, peak: 0, notes: 0 });
+  assert.equal(still.beadPh, sounding.beadPh);
   const wet = advance({ warp: 0.5, space: 0.3 });
   assert.ok(wet.spiralPh > 0 && wet.beadPh > 0);
 });
@@ -149,4 +151,34 @@ test('a silent dry patch has no residual spin at any drive setting', () => {
     const state = step(silent);
     for (const key of ['flowPh', 'spiralPh', 'beadPh', 'twist']) assert.equal(state[key], 0);
   }
+});
+
+test('the resting crystal yields to any fully travelled glass control', () => {
+  const reveal = extra => createMotion()({ ...held, brightness: 0.05, ...extra }).reveal;
+  assert.equal(reveal({}), 0);
+  assert.equal(reveal({ awake: 0, notes: 0, level: 0, peak: 0 }), 0);
+  for (const control of [
+    { warp: 1 }, { formant: 1 }, { notes: 4 }, { resonance: 1 }, { brightness: 0.85 },
+    { spread: 0.8 }, { width: 1 }, { space: 0.30 }, { cutoff: 0.08 }, { rackCutoff: 0.08 },
+  ]) assert.equal(reveal(control), 1, JSON.stringify(control));
+  assert.equal(reveal({ warp: 0.5, resonance: 0.25 }), 0.5);
+  assert.ok(reveal({ notes: 2 }) < reveal({ notes: 3 }));
+});
+
+test('reveal eases across note changes, holds on pause and releases at the same rate across frame rates', () => {
+  const transition = fps => {
+    const step = createMotion();
+    const frame = notes => step({ ...held, dt: 1 / fps, notes }).reveal;
+    assert.equal(frame(1), 0);
+    const opening = frame(4);
+    assert.ok(opening > 0 && opening < 1);
+    assert.equal(step({ ...held, dt: 0 }).reveal, opening);
+    for (let i = 1; i < fps / 3; i++) frame(4);
+    const open = frame(1);
+    for (let i = 1; i < fps / 6; i++) frame(1);
+    const closing = step({ ...held, dt: 0 }).reveal;
+    assert.ok(closing > 0 && closing < open);
+    return closing;
+  };
+  assert.ok(Math.abs(transition(30) - transition(120)) < 1e-10);
 });

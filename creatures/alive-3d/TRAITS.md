@@ -15,6 +15,7 @@ Below full `awake`, the heartbeat, fluid flow, crystal bank, and harmony rows bl
 
 | Behaviour | State and uniform | Formula from `signals` | Ease or spring constants | 3D anatomy, lights, and shader terms |
 |---|---|---|---|---|
+| Interior reveal | `reveal` | Smoothstep from 0 to 1 on the strongest normalized control below | Ease the maximum at 0.14 per frame before smoothstep | Opaque violet crystal petals part and thin as the dark shell becomes transmitting glass. |
 | Glass and chrome | `chrome` | `clamp01(0.14 + 0.65 * (squeeze + max(0, edge - 0.18) + formant))` | 0.12 | Interior folds preserve transmission through reflective glass. |
 | Temperature | `heat`, `skin`, `whiteHot` | Drive raised to 0.75. Drive above the heat threshold of 0.65 and high level ignite the core. | 0.14, flash rises at 0.22 and falls at 0.08 | Amethyst to garnet, hot filaments and a short central flare. |
 | Internal fractals | `foldDepth`, `chord`, `facets` | Independent controls below | Depth 0.10, chord and facets 0.14 | A single iris and a recessed, refracted cavern |
@@ -49,11 +50,11 @@ refracts the cavity while the iris retains its own motion and dark pupil.
 | Lower of Filter 1 and rack cutoff | `aperture = min(cutoff, rackCutoff)` each frame. The socket draws inward by up to 0.27 local units, shading the upper and lower eye, damping refraction and leaving a dark pupil. The aperture scale on the iris goes from 0.64 to 1. |
 | Resonance | Raises crystal scale Y by up to 0.38 and pushes the crest outward by 0.06. Adds 0.24 to channel dispersion, lights concentric spectral ridges and expands the outer petals. |
 | Drive | Ruby and molten gold replace the cool mineral palette, surface grain increases |
-| Wobble | Start the centre at the first aperture, then ease it toward aperture by `0.035` per 60 Hz frame. The signed pulse `p = awake * clamp(4 * (aperture - centre), -1, 1)` expands the outer petals by a factor of `1 + 0.16p`, samples the cavern veins and folds at `1 - 0.18p` times their radius, and scales iris and cavern light by `1 + 0.65p`. The body outline has no wobble scale. |
+| Wobble | Start the centre at the first aperture, then ease it toward aperture by `0.035` per 60 Hz frame. The signed pulse `p = awake * clamp(4 * (aperture - centre), -1, 1)` expands the outer petals by a factor of `1 + 0.16p`, samples the cavern veins and folds at `1 - 0.18p` times their radius, and scales iris and cavern light by `1 + 0.65p`. On the opening half of the pulse, the cool iris and cavern mix their base tint toward clear transmission by `0.90 * max(p, 0)`. The closing half and a steady aperture keep the full mineral tint. The body outline has no wobble scale. |
 | Wobble rate | The pulse samples the effective opening every frame. Macro 4/5 follows the rack cutoff, typed filter wobble follows Filter 1, including LFO 2 at any lead index. No separate oscillator. A manual sweep also moves the interior and a steady opening settles to zero. |
 | Rack wobble depth, LFO 1 phase and rate | The emerald band follows `lfoPhase[0]` with gain `awake * wobble * rate`. Depth is immediate, normalized `lfoRate` eases at `0.14` per 60 Hz frame. Zero depth extinguishes the band immediately. |
 | Spread and unison width | `wingSpan = clamp01(0.75 * width + 1.25 * spread)`. Stretch X gains 29%, Y loses 29%. The stretched glass concentrates pale aqua reflections into a horizontal band. Inverse X/Y scaling keeps the bezel round. |
-| Space | `droplets = clamp01(space / 0.30)`. At zero, hide beads, haze and echo rings. Full wet spreads and lights the orbit, increases refracted depth, repeats the interior in blue bands and reveals radial haze fading to black. `fieldGlow = 0.16 * droplets * awake`. |
+| Space | `droplets = clamp01(space / 0.30)`. At zero, fully revealed glass hides beads, haze and echo rings. Full wet spreads and lights the orbit, increases refracted depth, repeats the interior in blue bands and reveals radial haze fading to black. `fieldGlow = 0.16 * droplets * awake`. |
 | Warp, formant, edge | At low drive only warp and formant set depth, `awake * clamp01(1.35 * warp + 0.78 * formant)`. Up to five recursive layers twist around the pupil. Edge retains its chrome and crystal response. |
 | Sounding voices | `chord = awake * clamp01((notes - 1) / 4)` crossfades even symmetry orders from 4 to 12 and opens concentric chromatic rings without raising fold depth. |
 | Brightness and formant | `facets = awake * clamp01(1.75 * brightness + 0.68 * formant)`. The distance metric shifts from circular to polygonal. Indigo and amber shift to silver, ice blue and cyan. |
@@ -61,6 +62,22 @@ refracts the cavity while the iris retains its own motion and dark pupil.
 | Warmth | The cavern and folded layers take on amber absorption |
 | Drift and detune | Asymmetric bend of the folded shell, eye drift and opposing petal motion |
 | Sharp peak onset | Two brief curls on the sides, independent of wet mix and sustained distortion |
+
+## Resting crystal and exposed glass
+
+Take the maximum of warp, formant, resonance, (notes − 1) / 3,
+(brightness − 0.05) / 0.80, width, spread / 0.80, space / 0.30,
+(1 − aperture) / 0.92 and twice the absolute filter pulse. Clamp to [0, 1].
+The pulse keeps the chambers visible during a sweep without using a timer.
+Ease that value, then apply smoothstep. No single control can close the
+petals while another still holds them open.
+
+Multiply the cool glass contribution by this reveal for petal separation,
+translucency, shell transmission, iris scale and bead visibility. At rest
+the opaque crystal and obsidian use the original shallow relief (the hot
+depth formula below). As the glass opens, this gives way to the independent
+warp and formant depth. The resting beads move with sound or sleep breath
+and shrink away as the dry glass opens. Full heat keeps its own motion.
 
 ## Cool glass and molten glass
 

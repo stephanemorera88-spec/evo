@@ -69,7 +69,7 @@ export function createMotion() {
     heat: 0, cool: 1,
     skin: 0,
     whiteHot: 0,
-    foldDepth: 0,
+    foldDepth: 0, relief: 0, reveal: 0,
     chord: 0,
     fieldGlow: 0,
     eyeOpen: 0.54,
@@ -100,6 +100,7 @@ export function createMotion() {
   };
 
   let cutoffCentre = 1;
+  let exposure = 0;
   let heldPeak = 0;
   let curlAge = 1;
   let curlStrength = 0;
@@ -160,6 +161,13 @@ export function createMotion() {
     st.aperture = cutoff;
     cutoffCentre += (cutoff - cutoffCentre) * (initialized ? easeRate(0.035, step) : 1);
     st.filterPulse = awake * clamp(4 * (cutoff - cutoffCentre), -1, 1);
+    // A held control keeps the glass open when a second control releases.
+    const travel = clamp01(Math.max(
+      warp, formant, resonance, (notes - 1) / 3, (brightness - 0.05) / 0.80,
+      width, spread / 0.80, space / 0.30, (1 - cutoff) / 0.92, 2 * Math.abs(st.filterPulse)
+    ));
+    exposure += (travel - exposure) * response;
+    st.reveal = exposure * exposure * (3 - 2 * exposure);
     follow("resonance", resonance);
     follow("warmth", signals.warmth);
     follow("drift", signals.drift);
@@ -220,6 +228,7 @@ export function createMotion() {
       st.chrome = chromeTarget;
       st.heat = heatTarget;
       st.skin = heatTarget;
+      st.relief = awake * hotFolds;
       st.foldDepth = foldDepthTarget;
       st.chord = chordTarget;
       st.heartbeat = heartbeatTarget;
@@ -250,6 +259,7 @@ export function createMotion() {
       st.chrome += (chromeTarget - st.chrome) * e12;
       st.heat += (heatTarget - st.heat) * e14;
       st.skin = st.heat;
+      st.relief += (awake * hotFolds - st.relief) * e10;
       st.foldDepth += (foldDepthTarget - st.foldDepth) * e10;
       st.chord += (chordTarget - st.chord) * e14;
       st.heartbeat += (heartbeatTarget - st.heartbeat) * e14;
@@ -335,7 +345,8 @@ export function createMotion() {
       st.flowPh = (st.flowPh + dt * activity * (0.55 + 2.7 * st.viscosity) * (1 + 0.18 * st.breath) * stiff) % (TWO_PI * 1000);
       st.twist = (st.twist + dt * activity * (1.2 + 4.4 * st.spiral) * st.spiral * 0.5) % TWO_PI;
       st.spiralPh = (st.spiralPh + dt * spiralActivity * (1.2 + 4.4 * st.spiral)) % (TWO_PI * 5);
-      st.beadPh = (st.beadPh + dt * blend(st.droplets, activity) * (0.28 + 0.90 * st.droplets) * (0.35 + 0.65 * awake)) % (TWO_PI * 1000);
+      const orbit = st.droplets + (1 - st.droplets) * (1 - st.reveal) * activity;
+      st.beadPh = (st.beadPh + dt * blend(orbit, activity) * (0.28 + 0.90 * st.droplets) * (0.35 + 0.65 * awake)) % (TWO_PI * 1000);
       st.idlePh = (st.idlePh + dt * 0.50 * (1 - 0.65 * st.strain)) % (TWO_PI * 20);
       st.tremblePh = (st.tremblePh + dt * 22.0) % (TWO_PI * 10);
     }

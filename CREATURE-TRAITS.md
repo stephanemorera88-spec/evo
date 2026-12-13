@@ -123,8 +123,9 @@ See the [live 3D table](creatures/alive-3d/TRAITS.md) for the gesture responses.
 
 | Signal | Visible response |
 |---|---|
+| Strongest of warp, formant, chord, resonance, brightness, stereo width, spread, space, filter closure and pulse | A single eased reveal parts the violet crystal petals and opens the obsidian shell to show the mineral chambers. |
 | Lower of `cutoff` and `rackCutoff` | The single iris and socket follow the current filter opening. |
-| Opening relative to its slow average | The petals expand, cavern folds spread and interior light rises on opening. They reverse on closing. Static cutoff gives no pulse. |
+| Opening relative to its slow average | The petals expand, cavern folds spread and the mineral tint clears as interior light rises on opening. Closing restores the tint and contracts the folds. Static cutoff gives no pulse. |
 | Wobble rate | The interior follows every measured cutoff cycle, including Filter 1 driven by LFO 2 and the rack filter driven by LFO 1. |
 | `wobble`, `lfoPhase[0]`, `lfoRate` | Only active rack wobble lights the emerald band on the crest. |
 | Warp and formant | Fold and twist the recessed mineral chambers and part the two petal layers. |
