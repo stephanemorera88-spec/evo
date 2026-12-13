@@ -182,3 +182,45 @@ test('reveal eases across note changes, holds on pause and releases at the same 
   };
   assert.ok(Math.abs(transition(30) - transition(120)) < 1e-10);
 });
+
+test('bad signal values cannot poison this frame or later frames', () => {
+  const sample = { ...held, time: 1, bands: Array(6).fill(0.04), env: [0.8],
+    lfo: Array(10).fill(-0.5), lfoPhase: Array(10).fill(0.75), lfoLead: 0 };
+  // Discover reads so a new signal is exercised automatically.
+  const fields = new Set();
+  createMotion()(new Proxy(sample, {
+    get(target, key) { fields.add(key); return target[key]; },
+  }));
+  const check = (state, field) => {
+    for (const [key, value] of Object.entries(state)) {
+      assert.ok(Number.isFinite(value), field + ' corrupted ' + key);
+    }
+  };
+  for (const key of fields) {
+    for (const bad of [undefined, NaN, Infinity, -Infinity, -100, 100, Number.MAX_VALUE]) {
+      const frame = { ...sample, [key]: bad };
+      const run = input => {
+        const step = createMotion();
+        check(step(input), key);
+        check(step(sample), key);
+        check(step(input), key);
+        check(step(sample), key);
+      };
+      run(frame);
+      if (Array.isArray(sample[key])) {
+        for (let i = 0; i < sample[key].length; i++) {
+          run({ ...sample, [key]: sample[key].with(i, bad), lfoLead: i });
+        }
+      }
+    }
+  }
+  check(createMotion()({}), 'empty track');
+});
+
+test('the first frame after a stall integrates at most 100 ms', () => {
+  const stalled = createMotion(), normal = createMotion();
+  stalled(held);
+  normal(held);
+  const next = { ...held, time: 10800, cutoff: 0.1, peak: 1, warp: 1 };
+  assert.deepEqual(stalled({ ...next, dt: 10800 }), normal({ ...next, dt: 0.1 }));
+});
