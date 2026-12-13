@@ -163,6 +163,7 @@ export async function openRenderer({ recordVideo = null } = {}) {
   await page.waitForFunction(() => window.harnessReady === true);
 
   return {
+    evaluate: (fn) => page.evaluate(fn),
     async render(name, track, { width = 960, height = 540, seconds = 3 } = {}) {
       const b64 = await page.evaluate(
         ([n, t, o]) => window.renderCreature(n, t, o),
