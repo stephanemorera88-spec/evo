@@ -165,3 +165,12 @@ test("alive-forms on distorted-flaws plays a hot form", async (t) => {
   }
   assert.ok(r > 1.3 * b, `the body is red (red ${(r / 1e6).toFixed(1)}M against blue ${(b / 1e6).toFixed(1)}M)`);
 });
+
+test("alive-3d loads its organism and draws a lit scene without shader errors", async (t) => {
+  if (skipWithoutBrowser(t)) return;
+  const start = renderer.consoleText().length;
+  const frame = await renderer.render("alive-3d", "chord-reverb", { width: 640, height: 360, seconds: 1 });
+  assert.ok(renderer.wasRequested("/creatures/alive-3d/organism.glb"));
+  assert.doesNotMatch(renderer.consoleText().slice(start), /pageerror:|shader error|VALIDATE_STATUS false/i);
+  assert.ok(frame.meanLuma(160, 90, 479, 269) > 1, "central region is black");
+});

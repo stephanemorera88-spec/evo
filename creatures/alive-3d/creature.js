@@ -2,13 +2,6 @@ import { clamp, clamp01, easeRate, finite } from "../../web/glass-creature-core.
 import { screenZoneAt } from "../../web/zones.mjs";
 
 const TWO_PI = Math.PI * 2;
-// Exact common-period phase wraps so every fractional multiplier in JS and GLSL is C-infinity continuous
-// across wrap boundaries while keeping float32 GPU uniforms tightly bounded (<= 6283.19 rad).
-const FLOW_WRAP = TWO_PI * 1000;
-const SPIRAL_WRAP = TWO_PI * 10;
-const BEAD_WRAP = TWO_PI * 1000;
-const IDLE_WRAP = TWO_PI * 20;
-const TREMBLE_WRAP = TWO_PI * 10;
 
 function isRealWebGL2(gl) {
   return typeof WebGL2RenderingContext !== "undefined" && gl instanceof WebGL2RenderingContext;
@@ -16,46 +9,74 @@ function isRealWebGL2(gl) {
 
 export default function createCreature(canvas) {
   const gl = canvas.getContext("webgl2");
+  if (!gl) throw new Error("WebGL2 unavailable");
   const realGl = isRealWebGL2(gl);
   let engine = null;
   let disposed = false;
 
+  let ready;
   if (realGl) {
     const glbUrl = new URL("./organism.glb", import.meta.url).href;
-    import("./engine.bundle.js")
+    ready = import("./engine.bundle.js")
       .then(({ createAlive3DEngine }) => {
         if (!disposed) {
           engine = createAlive3DEngine(gl, canvas, glbUrl);
+          return engine.ready;
         }
-      })
-      .catch((err) => {
-        console.warn("alive-3d: engine bundle failed to load", err);
       });
   }
 
+  const advance = createMotion();
+  return {
+    ready,
+    draw(signals) {
+      if (disposed) return;
+      if (gl.isContextLost?.()) throw new Error("WebGL context lost");
+      const st = advance(signals);
+      if (engine) {
+        engine.render(st);
+      } else if (gl && !realGl) {
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
+    },
+    zoneAt: screenZoneAt,
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      if (engine) {
+        engine.dispose();
+        engine = null;
+      }
+    },
+  };
+}
+
+// The renderer consumes this instance's state immediately. A replay can run the
+// same motion without creating a WebGL context.
+export function createMotion() {
   let initialized = false;
   const st = {
+    aperture: 1, resonance: 0, warmth: 0, drift: 0, detune: 0,
+    wobble: 0, rate: 0, phase: 0, twist: 0,
     awake: 0,
     sleepBreath: 0,
     chrome: 0.14,
     heat: 0,
     skin: 0,
     whiteHot: 0,
-    branchDepth: 0,
-    extraFlowers: 0,
+    foldDepth: 0,
+    chord: 0,
     fieldGlow: 0,
-    frostWarp: 0,
     eyeOpen: 0.54,
     breath: 0,
     wingSpan: 0,
-    dyad: 0,
-    splitAmt: 0,
+    roundness: 0, bend: 0, facets: 0,
     spiral: 0,
     spiralPh: 0,
     veinGlow: 0.18,
     droplets: 0,
     flinch: 0,
-    throwAmt: 0,
+    curl: 0,
     beadPh: 0,
     heartbeat: 0.2,
     viscosity: 0.35,
@@ -74,10 +95,12 @@ export default function createCreature(canvas) {
   };
 
   let heldPeak = 0;
+  let curlAge = 1;
+  let curlStrength = 0;
   let flinchPos = 0;
   let flinchVel = 0;
 
-  function stepState(signals) {
+  return function advance(signals) {
     const time = Math.max(0, finite(signals.time, 0));
     const dt = clamp(finite(signals.dt, 0), 0, 0.1);
     const step = dt * 60;
@@ -105,7 +128,7 @@ export default function createCreature(canvas) {
     const lfoLead = Number.isInteger(leadRaw) && leadRaw >= 0 && leadRaw < 10 ? leadRaw : -1;
 
     const drive = clamp01(finite(signals.drive, 0));
-    const cutoff = clamp01(finite(signals.cutoff, 1));
+    const cutoff = clamp01(Math.min(finite(signals.cutoff, 1), finite(signals.rackCutoff, 1)));
     const resonance = clamp01(finite(signals.resonance, 0));
     const warp = clamp01(finite(signals.warp, 0));
     const space = clamp01(finite(signals.space, 0));
@@ -122,31 +145,25 @@ export default function createCreature(canvas) {
     const phase = clamp01(finite(signals.phase, 0));
     const strainRaw = clamp01(finite(signals.strain, 0));
 
-    const chromeTarget = clamp01(
-      0.14 +
-        resonance * 1.05 +
-        squeeze * 0.65 +
-        Math.max(0, edge - 0.30) * 0.55 +
-        drive * 1.15 +
-        warp * 0.65 +
-        formant * 0.75 +
-        width * 0.45 +
-        spread * 0.65 +
-        Math.max(0, level - 0.08) * 1.15 * awake +
-        Math.min(0.28, Math.max(0, notes - 1) * 0.22) * awake
-    );
+    const response = initialized ? easeRate(0.14, step) : 1;
+    const follow = (key, value) => { st[key] += (clamp01(finite(value, 0)) - st[key]) * response; };
+    follow("aperture", cutoff);
+    follow("resonance", resonance);
+    follow("warmth", signals.warmth);
+    follow("drift", signals.drift);
+    follow("detune", signals.detune);
+    follow("wobble", signals.wobble);
+    follow("rate", signals.lfoRate);
+    st.phase = clamp01(finite(lfoPhase[0], 0));
+
+    const chromeTarget = clamp01(0.14 + squeeze * 0.65 + Math.max(0, edge - 0.18) * 0.65 + formant * 0.65);
     const heatTarget = drive ** 0.75;
-    const frostWarpTarget = warp * awake;
-    const frostTrigger = clamp01(clamp01((space - 0.40) / 0.42) + clamp01((warp - 0.25) / 0.35));
-    const hotFrostSuppress = 1 - clamp01((heatTarget - 0.18) / 0.36) * frostTrigger;
-    const branchDepthTarget =
-      clamp(warp * 3.4 + formant * 2.8 + Math.max(0, edge - 0.58) * 2.2, 0, 4) * hotFrostSuppress * awake;
-    const extraFlowersFor = (bd, ht) => {
-      const coralMandala = clamp01((bd - 2.85) / 0.55) * (1 - clamp01((ht - 0.45) / 0.35));
-      const chordCoralMandala = notes >= 3 ? clamp01((bd - 2.00) / 0.65) : 0;
-      return 4 * Math.max(coralMandala, chordCoralMandala) * awake;
-    };
-    const dyadTarget = (notes >= 2 ? 1 : 0) * awake;
+    const chordTarget = clamp01((notes - 1) * 0.25) * awake;
+    const foldDepthTarget = awake * clamp01(0.14 + 0.72 * warp + 0.46 * formant
+      + 0.22 * Math.max(0, edge - 0.32) + 0.25 * chordTarget + 0.12 * clamp01(level * 3.5));
+    follow("facets", awake * (1.75 * brightness + 0.68 * formant));
+    follow("roundness", awake * (b0 + b1) * 5.0);
+    st.bend = awake * (0.65 * st.drift + 0.35 * st.detune);
 
     const heartSound = clamp01(Math.max(0.14 + 0.05 * Math.sin(time * 1.8), (b0 + b1) * 4.2));
     const heartDormant = 0.20 + 0.10 * Math.sin(time * 1.4);
@@ -165,7 +182,7 @@ export default function createCreature(canvas) {
     const dropletsTarget = space;
 
     const lfoAbs = lfoLead >= 0 ? clamp01(Math.abs(finite(lfo[lfoLead], 0))) : 0;
-    const spiralTarget = clamp01(warp * 1.25 + lfoAbs * 0.45) * awake;
+    const spiralTarget = clamp01(warp * 0.90 + heatTarget * 0.78 + lfoAbs * 0.25) * awake;
     const veinGlowTarget = clamp01(0.18 + (level * 2.2 + viscSound * 0.52 + drive * 0.75) * awake);
 
     const camTargetX = pointerInside ? (px * 2 - 1) * 0.34 : 0;
@@ -176,10 +193,6 @@ export default function createCreature(canvas) {
     );
     const harmonyTarget = harmSound * awake + 0.65 * (1 - awake);
 
-    if (initialized && dt <= 0) {
-      return;
-    }
-
     st.awake = awake;
     st.sleepBreath = (1 - awake) * (0.5 - 0.5 * Math.cos((time % 4.0) * (Math.PI * 0.5)));
 
@@ -188,10 +201,8 @@ export default function createCreature(canvas) {
       st.chrome = chromeTarget;
       st.heat = heatTarget;
       st.skin = heatTarget;
-      st.frostWarp = frostWarpTarget;
-      st.branchDepth = branchDepthTarget;
-      st.extraFlowers = extraFlowersFor(st.branchDepth, st.heat);
-      st.dyad = dyadTarget;
+      st.foldDepth = foldDepthTarget;
+      st.chord = chordTarget;
       st.heartbeat = heartbeatTarget;
       st.viscosity = viscosityTarget;
       st.crystals = crystalsTarget;
@@ -207,12 +218,11 @@ export default function createCreature(canvas) {
       st.strain = strainRaw;
       st.harmony = harmonyTarget;
       st.eyeOpen = clamp01(0.54 + (0.22 * cutoff + 0.24 * st.breath + 0.14 * st.heartbeat) * awake);
-      st.whiteHot =
-        clamp01((st.heat - 0.72) / 0.28) * clamp01(Math.max(0, level - 0.62) * 2.4) * awake;
+      st.whiteHot = clamp01((st.heat - 0.65) / 0.35) * clamp01(level * 2.6 + st.heartbeat * 0.45) * awake;
       st.spinePos = lfoLead >= 0 ? clamp01(finite(lfoPhase[lfoLead], 0)) : 0;
       st.spineGlow = lfoLead >= 0 ? lfoAbs * awake : 0;
       heldPeak = peak;
-    } else {
+    } else if (dt > 0) {
       const e08 = easeRate(0.08, step);
       const e10 = easeRate(0.10, step);
       const e12 = easeRate(0.12, step);
@@ -221,11 +231,8 @@ export default function createCreature(canvas) {
       st.chrome += (chromeTarget - st.chrome) * e12;
       st.heat += (heatTarget - st.heat) * e14;
       st.skin = st.heat;
-      st.frostWarp += (frostWarpTarget - st.frostWarp) * e12;
-      st.branchDepth += (branchDepthTarget - st.branchDepth) * e10;
-      const extraFlowersTarget = extraFlowersFor(st.branchDepth, st.heat);
-      st.extraFlowers += (extraFlowersTarget - st.extraFlowers) * e10;
-      st.dyad += (dyadTarget - st.dyad) * e14;
+      st.foldDepth += (foldDepthTarget - st.foldDepth) * e10;
+      st.chord += (chordTarget - st.chord) * e14;
       st.heartbeat += (heartbeatTarget - st.heartbeat) * e14;
       st.viscosity += (viscosityTarget - st.viscosity) * e14;
       st.crystals += (crystalsTarget - st.crystals) * e14;
@@ -242,6 +249,10 @@ export default function createCreature(canvas) {
 
       const eyeTarget = clamp01(0.54 + (0.22 * cutoff + 0.24 * st.breath + 0.14 * st.heartbeat) * awake);
       st.eyeOpen += (eyeTarget - st.eyeOpen) * e12;
+
+      const whiteHotTarget = clamp01((st.heat - 0.65) / 0.35) * clamp01(level * 2.6 + st.heartbeat * 0.45) * awake;
+      const whRate = whiteHotTarget > st.whiteHot ? 0.22 : 0.08;
+      st.whiteHot += (whiteHotTarget - st.whiteHot) * easeRate(whRate, step);
 
       const vgRate = veinGlowTarget > st.veinGlow ? 0.18 : 0.07;
       st.veinGlow += (veinGlowTarget - st.veinGlow) * easeRate(vgRate, step);
@@ -267,6 +278,14 @@ export default function createCreature(canvas) {
       }
 
       const onset = peak - 2 * heldPeak - 0.04;
+      // Only a pronounced attack gets a brief pair of liquid tips.
+      curlAge += dt;
+      if (onset > 0.30 && curlAge >= 0.85) {
+        curlStrength = clamp01((onset - 0.30) * 5);
+        curlAge = 0;
+      }
+      const t = clamp01(curlAge / 0.48);
+      st.curl = t < 1 ? awake * curlStrength * Math.sin(Math.PI * Math.sqrt(t)) ** 2 : 0;
       if (onset > 0) {
         flinchVel = clamp(flinchVel + onset * 34, -30, 30);
       }
@@ -289,67 +308,16 @@ export default function createCreature(canvas) {
       }
       st.flinch = flinchPos;
 
-      const whiteHotTarget =
-        clamp01((st.heat - 0.72) / 0.28) *
-        clamp01(Math.max(0, st.flinch) * 1.15 + Math.max(0, level - 0.62) * 2.4) *
-        awake;
-      const whRate = whiteHotTarget > st.whiteHot ? 0.28 : 0.08;
-      st.whiteHot += (whiteHotTarget - st.whiteHot) * easeRate(whRate, step);
-
       const stiff = 1 - 0.55 * st.strain;
-      st.flowPh = (st.flowPh + dt * (0.55 + 2.7 * st.viscosity) * (1 + 0.18 * st.breath) * stiff) % FLOW_WRAP;
-      st.spiralPh = (st.spiralPh + dt * (1.2 + 4.4 * st.spiral)) % SPIRAL_WRAP;
-      st.beadPh = (st.beadPh + dt * (0.28 + 0.90 * st.droplets) * (0.35 + 0.65 * awake)) % BEAD_WRAP;
-      st.idlePh = (st.idlePh + dt * 0.50 * (1 - 0.65 * st.strain)) % IDLE_WRAP;
-      st.tremblePh = (st.tremblePh + dt * 22.0) % TREMBLE_WRAP;
+      st.flowPh = (st.flowPh + dt * (0.55 + 2.7 * st.viscosity) * (1 + 0.18 * st.breath) * stiff) % (TWO_PI * 1000);
+      st.twist = (st.twist + dt * (1.2 + 4.4 * st.spiral) * st.spiral * 0.5) % TWO_PI;
+      st.spiralPh = (st.spiralPh + dt * (1.2 + 4.4 * st.spiral)) % (TWO_PI * 5);
+      st.beadPh = (st.beadPh + dt * (0.28 + 0.90 * st.droplets) * (0.35 + 0.65 * awake)) % (TWO_PI * 1000);
+      st.idlePh = (st.idlePh + dt * 0.50 * (1 - 0.65 * st.strain)) % (TWO_PI * 20);
+      st.tremblePh = (st.tremblePh + dt * 22.0) % (TWO_PI * 10);
     }
 
-    const heatSplit = clamp01((st.heat - 0.38) / 0.34) * (1 - st.whiteHot * 0.75);
-    const spaceFrost = clamp01((st.droplets - 0.40) / 0.42);
-    const hotWarpFrost = st.heat * clamp01((st.frostWarp - 0.35) / 0.45) * 0.95;
-    st.fieldGlow = clamp01(spaceFrost + hotWarpFrost) * (0.45 + 0.55 * awake);
-    st.splitAmt = clamp01(Math.max(st.dyad, heatSplit) + st.phaseSlouch * 0.85) * (1 - clamp01(st.extraFlowers * 0.75));
-    st.throwAmt = clamp01(
-      (0.62 * st.breath +
-        0.44 * st.droplets * st.awake +
-        0.24 * st.heat * clamp01((st.veinGlow - 0.18) * 2.2) +
-        0.85 * Math.max(0, st.flinch) +
-        0.40 * st.whiteHot) *
-        (1 - clamp01((st.branchDepth - 1.8) / 1.4))
-    );
-  }
-
-  return {
-    draw(signals) {
-      if (disposed) return;
-      stepState(signals);
-      if (engine) {
-        engine.render(st);
-      } else if (gl && !realGl) {
-        gl.uniform1f(gl.getUniformLocation(null, "u_awake"), st.awake);
-        gl.uniform1f(gl.getUniformLocation(null, "u_sleepBreath"), st.sleepBreath);
-        gl.uniform1f(gl.getUniformLocation(null, "u_branchDepth"), st.branchDepth);
-        gl.uniform1f(gl.getUniformLocation(null, "u_extraFlowers"), st.extraFlowers);
-        gl.uniform1f(gl.getUniformLocation(null, "u_fieldGlow"), st.fieldGlow);
-        gl.uniform1f(gl.getUniformLocation(null, "u_splitAmt"), st.splitAmt);
-        gl.uniform1f(gl.getUniformLocation(null, "u_throwAmt"), st.throwAmt);
-        gl.uniform1f(gl.getUniformLocation(null, "u_flowPh"), st.flowPh);
-        gl.uniform1f(gl.getUniformLocation(null, "u_spiralPh"), st.spiralPh);
-        gl.uniform1f(gl.getUniformLocation(null, "u_beadPh"), st.beadPh);
-        gl.uniform1f(gl.getUniformLocation(null, "u_idlePh"), st.idlePh);
-        gl.uniform1f(gl.getUniformLocation(null, "u_tremblePh"), st.tremblePh);
-        gl.uniform1f(gl.getUniformLocation(null, "u_whiteHot"), st.whiteHot);
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
-      }
-    },
-    zoneAt: screenZoneAt,
-    dispose() {
-      if (disposed) return;
-      disposed = true;
-      if (engine) {
-        engine.dispose();
-        engine = null;
-      }
-    },
+    st.fieldGlow = 0.16 * st.droplets * awake;
+    return st;
   };
 }

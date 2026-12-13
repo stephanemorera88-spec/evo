@@ -31,7 +31,9 @@ export const TRACKS = [
     name: "distorted-flaws",
     title: "Hard distorted patch with strain and mud flaws",
     seconds: 7.5, tempo: 128,
-    notes: [[0.1, 7.2, 40, 0.9], [0.1, 7.2, 47, 0.9]],
+    // A4 and E5 concentrate energy near the low-mid band. Broadband
+    // compression preserves the clipped waveform's low crest factor.
+    notes: [[0.1, 7.2, 69, 0.9], [0.1, 7.2, 76, 0.9]],
     set: {
       "oscA.wtPos": 0, "oscA.route": "filter1", "oscB.wtPos": 0, "oscB.semi": 3, "oscB.route": "filter1",
       "sub.on": 0, "filter1.on": 1, "filter1.type": "lp_24", "filter1.cutoff": 520, "filter1.res": 0.25,
@@ -40,7 +42,7 @@ export const TRACKS = [
       main: [
         { type: "eq", params: { f1: 320, g1: 14, q1: 1.2, f2: 3500, g2: -12, q2: 0.8 } },
         { type: "distortion", params: { mode: "hard_clip", drive: 0.95 } },
-        { type: "compressor", params: { multiband: 1, threshold: -36, ratio: 18 } },
+        { type: "compressor", params: { multiband: 0, threshold: -36, ratio: 18 } },
       ],
     },
   },
@@ -79,7 +81,7 @@ export const TRACKS = [
     set: {
       "oscA.route": "filter1", "oscB.route": "filter1",
       "filter1.on": 1, "filter1.cutoff": 2800, "filter1.res": 0.25,
-      "env1.attack": 4, "env1.decay": 170, "env1.sustain": 0, "env1.release": 140,
+      "master.level": 1, "oscA.level": 1, "env1.attack": 9, "env1.decay": 215, "env1.sustain": 0, "env1.release": 140,
     },
   },
   {
@@ -99,7 +101,7 @@ export const TRACKS = [
       "env1.attack": 1, "env1.decay": 24, "env1.sustain": 0, "env1.release": 22,
     },
     fx: {
-      main: [{ type: "distortion", params: { mode: "overdrive", drive: 0.85, mix: 0.65 } }],
+      main: [{ type: "distortion", params: { mode: "overdrive", drive: 0.85, mix: 1 } }],
     },
   },
 ];

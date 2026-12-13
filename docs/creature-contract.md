@@ -88,3 +88,32 @@ else's code inside the plugin and that needs a sandbox first.
 - Breathing. The body swells and settles with `env[0]` and `level`.
 - Spine pulse. A pulse travels the spine in time with `lfo[lfoLead]`, at the real LFO rate.
 - Skin. `drive` roughens the surface.
+
+## Phase 1 additions to signals v1
+
+All new keys are finite, normalized to 0 through 1, and always present. Old tracks continue to work. The runtime prefers the effective engine value, including zero, to the unmodulated patch.
+
+| Key | Meaning | Older source fallback |
+|---|---|---|
+| warmth, drift | Analog saturation and pitch instability | Patch, then zero |
+| detune | Strongest active unison detune | Zero |
+| rackCutoff | Rack low-pass aperture, twice the logarithmic cutoff fraction, wet-weighted and capped at one | One |
+| wobble | Sum of absolute LFO 1 depths on wet rack cutoff, weighted by auxiliary source and scaled by four | Zero |
+| lfoRate | LFO 1 free-rate knob, logarithmic from 0.1 to 24 Hz | Patch rate, then 2 Hz |
+
+The engine publishes latest completed 60 Hz windows independently of the editor.
+The native feature envelope includes sampleEnd (exclusive, reset on prepare),
+sampleRate in Hz and windowSamples. Meter boundaries follow audio samples.
+Control snapshots describe the end of the processing chunk containing that
+boundary. A slow consumer may skip windows. Sample-offset DAW MIDI remains
+on the audio clock. Editor audition notes enter at the next callback boundary.
+A future event consumer must use a dedicated ordered queue for note edges.
+
+For the synth adapter, width and detune use enabled unison oscillators. The
+strongest sounding voice supplies each per-voice control. At rest the global
+setting applies. Warp excludes distortion, which contributes to drive along
+with wet Filter 1 drive and wet rack distortion. Resonance includes rack
+filters. Space is capped at 0.85 × reverb + 0.65 × delay + Bode mix. Spread
+uses dimension mix. Each rack type uses its strongest processed slot on an
+unmuted bus, including smoothing and modulation. These are control values,
+not measurements of the energy passing through each effect.

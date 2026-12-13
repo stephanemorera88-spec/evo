@@ -109,3 +109,22 @@ as the halo, and the drag is committed through `session.applyDirect` as one undo
 | Crown (`crown`) | Filter 1 cutoff | Filter 1 resonance and drive |
 | Wings (`left` or `right`) | Oscillator A warp amount | Oscillator A unison width and detune |
 | Halo (`null`) | mix of the first `bode`, `reverb` or `delay` slot, or Filter 1 cutoff when there is none | LFO 1 rate |
+
+## Effective controls and metering
+
+[Phase 1 signal definitions](docs/creature-contract.md#phase-1-additions-to-signals-v1)
+take precedence over the patch-only fallbacks above when the DSP publishes
+effective values. Bass through air use stereo band energy over complete 60 Hz
+windows. Anti-phase input can therefore register a phase warning even when
+its mono sum cancels. The warning thresholds remain heuristic and unchanged.
+See the [live 3D table](creatures/alive-3d/TRAITS.md) for the gesture responses.
+
+### Alive 3D shape and texture
+
+Keep one continuous glass body and one focal iris. Bass rounds the body,
+width flattens it into a lens, drift and detune bend its sides, and wobble
+compresses the membrane. Warp and formant fold the interior into progressively
+finer fractals. Brightness sharpens the folds. Chords add nested contours.
+Space opens translucent layers. Warmth shifts the mineral colors toward gold
+and drive toward ruby. Only a sharp rise in peak can briefly raise two small
+liquid curls. See the [renderer mappings](creatures/alive-3d/TRAITS.md).

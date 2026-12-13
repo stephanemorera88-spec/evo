@@ -29,7 +29,7 @@
       {
         "type": "compressor",
         "params": {
-          "multiband": 1,
+          "multiband": 0,
           "threshold": -36,
           "ratio": 18,
           "attack": 10,

@@ -8,12 +8,12 @@
 // Threads:
 //   message thread  -> setParamTarget(), publishRack(), getFeatures()
 //   audio thread    -> prepare() (before use), noteOn/noteOff(), process()
-// Crossing: an SPSC FIFO for parameter targets, a double-buffered RackSpec for
-// structure, a double-buffered Features struct for the organism.
+// Crossing: single-writer, single-reader snapshots for edits and telemetry.
 
 #pragma once
 #include "ParamIds.h"
 #include "AnalogDsp.h"
+#include "Telemetry.h"
 #include <array>
 #include <atomic>
 #include <cassert>
@@ -506,6 +506,11 @@ inline RackSpec freshRack()
 
 struct Features
 {
+    uint64_t sampleEnd = 0;
+    double sampleRate = 0;
+    unsigned windowSamples = 0;
+    float warmth = 0, drift = 0, detune = 0, warp = 0, resonance = 0;
+    float space = 0, spread = 0, wobble = 0, lfoRate = 0, rackCutoff = 1;
     float rms = 0.f, peak = 0.f; int voices = 0;
     float sub = 0.f, bass = 0.f, lowMid = 0.f, mid = 0.f, presence = 0.f, air = 0.f; // band RMS
     float lowMidRatioDb = 0.f;    // low mid against bass; the mud heuristic
@@ -523,11 +528,13 @@ struct Features
 class Core
 {
 public:
-    Core() { for (int i = 0; i < kNumParams; ++i) { base[i] = kParams[i].def; target[i] = kParams[i].def; } shadow = base; eff = base; }
+    Core() { for (int i = 0; i < kNumParams; ++i) { base[i] = kParams[i].def; target[i] = kParams[i].def; } edits.values = base; eff = base; }
 
     // Message thread
     void prepare (double sampleRate, int maxBlock)
     {
+        meter.prepare (sampleRate);
+        frames.publish (Features {});
         sr = (float) sampleRate; maxBlockSize = maxBlock;
         if (bank.tables[0].frames == 0) bank.build();
         const int maxDelay = (int) (sr * 2.2f);
@@ -573,38 +580,55 @@ public:
     static int indexOf (const char* id) { for (int i = 0; i < kNumParams; ++i) if (std::strcmp (kParams[i].id, id) == 0) return i; return -1; }
     static int slotParamIndex (int slot, int p) { return kNumParams + slot * FX::kMaxSlotParams + p; }
 
-    // Queue a parameter target; applied at the next block boundary and ramped over rampMs.
+    // Producer only. Coalesce edits by destination, preserving each ramp's
+    // revision so unrelated changes never restart a running ramp. The rack
+    // and its slot values travel together, even when the host is suspended.
+    void beginEdits() { assert (! batching); batching = true; }
+    void endEdits() { batching = false; pendingEdits.publish (edits); }
+
     bool setParamTarget (int index, float value, float rampMs = 20.f)
     {
-        if (index < 0 || index >= kNumParams + kNumSlotParamIds) return false;
-        if (index < kNumParams) shadow[(size_t) index] = value;
-        else { const int s = (index - kNumParams) / FX::kMaxSlotParams, p = (index - kNumParams) % FX::kMaxSlotParams; if (s < kMaxSlots) rackShadow.slots[s].p[p] = value; }
-        Cmd c { index, value, rampMs };
-        const int w = fifoW.load (std::memory_order_relaxed); const int n = (w + 1) & (kFifo - 1);
-        if (n == fifoR.load (std::memory_order_acquire)) return false;
-        fifo[(size_t) w] = c; fifoW.store (n, std::memory_order_release); return true;
+        if (index < 0 || index >= kNumParams + kNumSlotParamIds ||
+            ! std::isfinite (value) || ! std::isfinite (rampMs) || rampMs < 0.f) return false;
+        if (index < kNumParams)
+        {
+            edits.values[index] = value;
+            edits.ramps[index] = std::min (rampMs, 60000.f);
+            ++edits.revision[index];
+        }
+        else
+        {
+            const int id = index - kNumParams;
+            edits.rack.slots[id / FX::kMaxSlotParams].p[id % FX::kMaxSlotParams] = value;
+            ++edits.rack.version;
+        }
+        if (! batching) pendingEdits.publish (edits);
+        return true;
     }
-    float shadowValue (int index) const { return index >= 0 && index < kNumParams ? shadow[(size_t) index] : 0.f; }
-
-    // Publish a new rack and matrix. Blocks briefly if the audio thread is still reading the spare buffer.
+    float shadowValue (int index) const { return index >= 0 && index < kNumParams ? edits.values[index] : 0.f; }
     void publishRack (const RackSpec& spec)
     {
-        const int cur = rackActive.load (std::memory_order_acquire); const int spare = 1 - cur;
-        int spins = 0; while (rackReading.load (std::memory_order_acquire) == spare && spins++ < 100000) {}
-        racks[(size_t) spare] = spec; racks[(size_t) spare].version = ++rackVersionCounter; rackShadow = racks[(size_t) spare];
-        rackActive.store (spare, std::memory_order_release);
+        const auto next = edits.rack.version + 1;
+        edits.rack = spec;
+        edits.rack.version = next;
+        if (! batching) pendingEdits.publish (edits);
     }
-    const RackSpec& rackSpec() const { return rackShadow; }
-
-    Features getFeatures() const { const int s = featSeq.load (std::memory_order_acquire); return feats[(size_t) (s & 1)]; }
+    const RackSpec& rackSpec() const { return edits.rack; }
+    Features getFeatures() const { return frames.read(); }
 
     // Audio thread
     // Apply queued parameter writes now. The processor calls this before handling a block's MIDI,
     // so a note that arrives with a parameter change starts with the new hold, phase and LFO reset.
-    void applyPending() { if (prepared) drainFifo(); }
+    void applyPending() { if (prepared) consumeEdits(); }
 
     // Audio-thread immediate parameter update (used by DAW host automation for macros and master level).
-    // Does not touch message-thread shadow[] so audio and message threads never race on non-atomics.
+    // Compare with the audio-owned destination, including an in-flight UI
+    // ramp. A later DAW return to a former UI value must still be applied.
+    void syncHostTarget (int index, float value) noexcept
+    {
+        if (index >= 0 && index < kNumParams && std::abs (value - target[index]) > 1e-6f)
+            setParamImmediate (index, value);
+    }
     void setParamImmediate (int index, float value) noexcept
     {
         if (index < 0 || index >= kNumParams) return;
@@ -663,7 +687,22 @@ public:
     void process (float* outL, float* outR, int n)
     {
         if (! prepared) { std::fill (outL, outL + n, 0.f); std::fill (outR, outR + n, 0.f); return; }
-        for (int done = 0; done < n; ) { const int m = std::min (n - done, maxBlockSize); processChunk (outL + done, outR + done, m); done += m; }
+        consumeEdits();
+        renderPendingBlock (outL, outR, n);
+    }
+
+    // Processor takes one coherent snapshot before dispatching sample-offset MIDI.
+    void renderPendingBlock (float* outL, float* outR, int n)
+    {
+        if (! prepared || ! activeEdits) return;
+        // End a chunk exactly at each meter boundary so the control snapshot
+        // cannot describe sound rendered after the reported sampleEnd.
+        for (int done = 0; done < n; )
+        {
+            const int m = std::min ({n - done, maxBlockSize, meter.remaining()});
+            processChunk (outL + done, outR + done, m);
+            done += m;
+        }
     }
 
 private:
@@ -968,10 +1007,7 @@ private:
 
     void processChunk (float* outL, float* outR, int n)
     {
-        drainFifo();
-        const int rackIdx = rackActive.load (std::memory_order_acquire);
-        rackReading.store (rackIdx, std::memory_order_release);
-        const RackSpec& rack = racks[(size_t) rackIdx];
+        const RackSpec& rack = activeEdits->rack;
         syncFxTypes (rack);
 
         for (int b = 0; b < kMaxBuses; ++b) { std::fill (busL[b].begin(), busL[b].begin() + n, 0.f); std::fill (busR[b].begin(), busR[b].begin() + n, 0.f); }
@@ -1002,6 +1038,7 @@ private:
         }
         int activeCount = 0; for (auto& v : voices) if (v.active) ++activeCount;
 
+        for (auto& fx : fxState) fx.processed = false;
         processRack (rack, n);
         const float gMain   = eff[idx (P::mix_main_level)];
         const float gBus1   = eff[idx (P::mix_bus1_level)];
@@ -1017,11 +1054,14 @@ private:
             outR[i] = mixR[k] * master;
         }
         measure (outL, outR, n, activeCount);
-        rackReading.store (-1, std::memory_order_release);
     }
 
-    struct Cmd { int index; float value; float rampMs; };
-    static constexpr int kFifo = 1024;
+    struct Edits
+    {
+        RackSpec rack;
+        std::array<float, kNumParams> values {}, ramps {};
+        std::array<uint64_t, kNumParams> revision {};
+    };
 
     // Envelope coefficients are recomputed every sub-block from the live values, so "shorter
     // release" or "sustain down" changes a note that is already held.
@@ -1106,6 +1146,7 @@ private:
     struct FxState
     {
         int type = -1;
+        bool processed = false;
         float cur[FX::kMaxSlotParams] = {};
         DelayLine dl[2], pre[2], chorus[2], ch2[2], flg[2], bodeDelay[2]; Comb comb[2][4]; Allpass ap[2][4];
         OnePole lp[2], hp[2], fbLp[2], env, split[2], hc[2], lc[2], bodeBlur[2]; Biquad eq1[2], eq2[2]; SynthFilter fxFlt[2]; SVF dist[2];
@@ -1145,12 +1186,17 @@ private:
 
     float sr = 48000.f; int maxBlockSize = 512; bool prepared = false;
     Wavebank bank;
-    std::array<float, kNumParams> base {}, target {}, shadow {}, eff {};
+    std::array<float, kNumParams> base {}, target {}, eff {};
     std::array<float, kNumParams> rampStep {};
     std::array<int, kNumParams> rampLeft {};
-    std::array<Cmd, kFifo> fifo {}; std::atomic<int> fifoW { 0 }, fifoR { 0 };
-    RackSpec racks[2], rackShadow; std::atomic<int> rackActive { 0 }, rackReading { -1 }; uint32_t rackVersionCounter = 0, lastRackVersion = 0;
-    Features feats[2]; std::atomic<int> featSeq { 0 };
+    Edits edits;
+    bool batching = false;
+    Latest<Edits> pendingEdits;
+    const Edits* activeEdits = nullptr;
+    std::array<uint64_t, kNumParams> appliedRevision {};
+    uint32_t lastRackVersion = 0;
+    Latest<Features> frames;
+    Meter meter;
     std::array<Voice, kMaxVoices> voices;
     std::array<FxState, kMaxSlots> fxState;
     float slotTarget[kMaxSlots][FX::kMaxSlotParams] = {};
@@ -1169,25 +1215,23 @@ private:
     std::vector<float> busL[kMaxBuses], busR[kMaxBuses], directBusL, directBusR;
     std::vector<float> bandL[3], bandR[3];
     Rng rng, arpRng;
-    OnePole fSub[2], fBass[2], fLowMid[2], fMid[2], fPres[2], fCorr[2];
-
-    // Ramps are counted in samples and stepped per sub-block, so a 180 ms morph takes 180 ms at any host block size.
-    void drainFifo()
+    void consumeEdits() noexcept
     {
-        int r = fifoR.load (std::memory_order_relaxed); const int w = fifoW.load (std::memory_order_acquire);
-        while (r != w)
+        if (! pendingEdits.changed() && activeEdits != nullptr) return;
+        activeEdits = &pendingEdits.read();
+        for (int i = 0; i < kNumParams; ++i)
         {
-            const Cmd& c = fifo[(size_t) r];
-            if (c.index < kNumParams)
+            if (appliedRevision[i] == activeEdits->revision[i]) continue;
+            appliedRevision[i] = activeEdits->revision[i];
+            target[i] = activeEdits->values[i];
+            const float ms = activeEdits->ramps[i];
+            if (kParams[i].type == 0 && ms > 0.f)
             {
-                const auto& info = kParams[c.index];
-                if (info.type == 0 && c.rampMs > 0.f) { target[(size_t) c.index] = c.value; const int len = std::max (1, (int) (c.rampMs * 0.001f * sr)); rampLeft[(size_t) c.index] = len; rampStep[(size_t) c.index] = (c.value - base[(size_t) c.index]) / (float) len; }
-                else { base[(size_t) c.index] = target[(size_t) c.index] = c.value; rampLeft[(size_t) c.index] = 0; }
+                rampLeft[i] = std::max (1, (int) (ms * 0.001f * sr));
+                rampStep[i] = (target[i] - base[i]) / (float) rampLeft[i];
             }
-            else { const int s = (c.index - kNumParams) / FX::kMaxSlotParams, p = (c.index - kNumParams) % FX::kMaxSlotParams; if (s < kMaxSlots) slotTarget[s][p] = c.value; }
-            r = (r + 1) & (kFifo - 1);
+            else setParamImmediate (i, target[i]);
         }
-        fifoR.store (r, std::memory_order_release);
     }
     void stepRamps (int m)
     {
@@ -1673,6 +1717,7 @@ private:
 
     void processSingleFx (FxState& st, const float* p, float* bufL, float* bufR, int m)
     {
+        st.processed = true;
         switch ((FX::Type) st.type)
         {
             case FX::Type::distortion: fxDistortion (st, p, bufL, bufR, m); break;
@@ -2277,33 +2322,88 @@ private:
     // Features
     void measure (const float* L, const float* R, int n, int activeCount)
     {
-        fSub[0].setLP (60.f, sr); fBass[0].setLP (250.f, sr); fLowMid[0].setLP (500.f, sr); fMid[0].setLP (2000.f, sr); fPres[0].setLP (6000.f, sr); fCorr[0].setLP (150.f, sr); fCorr[1].setLP (150.f, sr);
-        double sumSq = 0, pk = 0, eSub = 0, eBass = 0, eLowMid = 0, eMid = 0, ePres = 0, eAir = 0, ll = 0, rr = 0, lr = 0;
-        for (int i = 0; i < n; ++i)
-        {
-            const float l = L[i], r = R[i]; const float m = 0.5f * (l + r);
-            sumSq += 0.5 * (l * l + r * r); pk = std::max (pk, (double) std::max (std::abs (l), std::abs (r)));
-            const float s = fSub[0].lp (m); const float b = fBass[0].lp (m) - s; const float lm = fLowMid[0].lp (m) - fBass[0].z; const float md = fMid[0].lp (m) - fLowMid[0].z; const float pr = fPres[0].lp (m) - fMid[0].z; const float air = m - fPres[0].z;
-            eSub += s * s; eBass += b * b; eLowMid += lm * lm; eMid += md * md; ePres += pr * pr; eAir += air * air;
-            const float cl = fCorr[0].lp (l), cr = fCorr[1].lp (r); ll += cl * cl; rr += cr * cr; lr += cl * cr;
-        }
-        const double inv = 1.0 / std::max (1, n);
         Features f;
-        f.rms = (float) std::sqrt (sumSq * inv); f.peak = (float) pk; f.voices = activeCount;
-        f.sub = (float) std::sqrt (eSub * inv); f.bass = (float) std::sqrt (eBass * inv); f.lowMid = (float) std::sqrt (eLowMid * inv); f.mid = (float) std::sqrt (eMid * inv); f.presence = (float) std::sqrt (ePres * inv); f.air = (float) std::sqrt (eAir * inv);
-        f.lowMidRatioDb = 20.f * std::log10 ((f.lowMid + 1e-5f) / (f.bass + 1e-5f));
-        f.crest = 20.f * std::log10 ((f.peak + 1e-6f) / (f.rms + 1e-6f));
-        f.correlationLow = (ll + rr) > 1e-7 ? (float) (lr / (std::sqrt (ll * rr) + 1e-9)) : 1.f;
-        const float tot = f.sub + f.bass + f.lowMid + f.mid + f.presence + f.air + 1e-6f;
-        f.brightness = (f.presence + f.air) / tot;
-        // patch-derived traits
-        f.cutoffNorm = base[idx (P::filter1_on)] > 0.5f ? normOf (kParams[idx (P::filter1_cutoff)], eff[idx (P::filter1_cutoff)]) : 1.f;
-        const float wA = eff[idx (P::oscA_unison_width)] * std::min (1.f, (base[idx (P::oscA_unison_count)] - 1.f) / 3.f);
-        const float wB = eff[idx (P::oscB_unison_width)] * std::min (1.f, (base[idx (P::oscB_unison_count)] - 1.f) / 3.f);
-        const float wC = base[idx (P::oscC_on)] > 0.5f ? eff[idx (P::oscC_unison_width)] * std::min (1.f, (base[idx (P::oscC_unison_count)] - 1.f) / 3.f) : 0.f;
-        f.widthNorm = clamp01 (base[idx (P::oscC_on)] > 0.5f ? (wA + wB + wC) / 3.f : 0.5f * (wA + wB));
-        float drv = 0.f; for (int s = 0; s < kMaxSlots; ++s) if (fxState[(size_t) s].type == (int) FX::Type::distortion) drv = std::max (drv, fxState[(size_t) s].cur[FX::distortion::drive]);
-        f.drive = drv;
+        bool ready = false;
+        for (int i = 0; i < n; ++i)
+            if (meter.sample (L[i], R[i], f)) ready = true;
+        if (! ready) return;
+        f.voices = activeCount;
+        f.warmth = eff[idx (P::analog_warmth)];
+        const auto& rack = activeEdits->rack;
+        // Max over sounding voices for polyphonic destinations. At rest use
+        // the globally modulated setting so a silent instrument stays editable.
+        auto effective = [&] (int id) {
+            if (! activeCount || ! kParams[id].modPerVoice) return eff[id];
+            float value = 0.f;
+            for (const auto& voice : voices)
+                if (voice.active) value = std::max (value, vp (id, voice, rack));
+            return value;
+        };
+        f.drift = effective (idx (P::analog_drift));
+        f.lfoRate = effective (idx (P::lfo1_rate));
+        f.cutoffNorm = 1.f;
+        if (base[idx (P::filter1_on)] > 0.5f)
+        {
+            f.cutoffNorm = normOf (kParams[idx (P::filter1_cutoff)], effective (idx (P::filter1_cutoff)));
+            const float wet = effective (idx (P::filter1_mix));
+            f.cutoffNorm = lerp (1.f, f.cutoffNorm, wet);
+            f.resonance = wet * effective (idx (P::filter1_res));
+            f.drive = wet * effective (idx (P::filter1_drive));
+        }
+        if (base[idx (P::filter2_on)] > 0.5f)
+            f.resonance = std::max (f.resonance, effective (idx (P::filter2_mix)) * effective (idx (P::filter2_res)));
+        for (int k = 0; k < 3; ++k)
+        {
+            const int b = oscBase (k);
+            if (base[b] < 0.5f || effective (b + off::oscLevel) == 0.f) continue;
+            if (base[b + off::oscUni] > 1.f)
+            {
+                f.widthNorm = std::max (f.widthNorm, effective (b + off::oscWidth) * std::min (1.f, (base[b + off::oscUni] - 1.f) / 3.f));
+                f.detune = std::max (f.detune, effective (b + off::oscDet));
+            }
+            auto warp = [&] (int mode, int amount) {
+                const int type = (int) base[b + mode];
+                if (type == Cat::warpModes::off) return;
+                auto& trait = type == Cat::warpModes::distortion ? f.drive : f.warp;
+                trait = std::max (trait, effective (b + amount));
+            };
+            warp (off::oscWarpMode, off::oscWarpAmt);
+            warp (off::oscWarp2Mode, off::oscWarp2Amt);
+        }
+        float reverb = 0.f, delay = 0.f, bode = 0.f;
+        for (int s = 0; s < rack.slotCount; ++s)
+        {
+            const auto& st = fxState[s];
+            const auto* p = st.cur;
+            if (! st.processed) continue; // includes bypassed splitters and children
+            const int bus = rack.slots[s].bus;
+            if (eff[idx (bus == 0 ? P::mix_main_level : bus == 1 ? P::mix_bus1_level : P::mix_bus2_level)] <= 0.f) continue;
+            switch ((FX::Type) st.type)
+            {
+                case FX::Type::filter:
+                {
+                    const float mix = clamp01 (p[FX::filter::mix]);
+                    const int cutoff = FX::filter::cutoff;
+                    const float norm = normOf (FX::kTypes[st.type].params[cutoff], p[cutoff]);
+                    f.rackCutoff = std::min (f.rackCutoff, lerp (1.f, clamp01 (2.f * norm), mix));
+                    f.resonance = std::max (f.resonance, mix * p[FX::filter::res]);
+                    for (int j = 0; j < rack.rowCount; ++j)
+                    {
+                        const auto& row = rack.rows[j];
+                        if (! row.bypass && row.source == Cat::modSources::lfo1 && row.target == slotParamIndex (s, cutoff))
+                            f.wobble += mix * std::abs (row.amount) * (row.aux ? std::abs (sourceValue (row.aux - 1, nullptr)) : 1.f);
+                    }
+                    break;
+                }
+                case FX::Type::distortion: f.drive = std::max (f.drive, p[FX::distortion::drive] * p[FX::distortion::mix]); break;
+                case FX::Type::hyper: f.spread = std::max (f.spread, p[FX::hyper::dimMix]); break;
+                case FX::Type::reverb: reverb = std::max (reverb, p[FX::reverb::mix]); break;
+                case FX::Type::delay: delay = std::max (delay, p[FX::delay::mix]); break;
+                case FX::Type::bode: bode = std::max (bode, p[FX::bode::mix]); break;
+                default: break;
+            }
+        }
+        f.space = clamp01 (reverb * 0.85f + delay * 0.65f + bode);
         f.edge = clamp01 (eff[idx (P::oscA_wtPos)] * 0.7f + eff[idx (P::oscA_warp1_amount)] * 0.5f);
         f.tempo = (float) tempo;
         f.lfo1Out = lfoValue[0];
@@ -2314,8 +2414,7 @@ private:
             for (const auto& v : voices) if (v.active && v.env[e].level > mx) mx = v.env[e].level;
             f.envOut[e] = mx;
         }
-        const int s = featSeq.load (std::memory_order_relaxed);
-        feats[(size_t) ((s + 1) & 1)] = f; featSeq.store (s + 1, std::memory_order_release);
+        frames.publish (f);
     }
 
 public:

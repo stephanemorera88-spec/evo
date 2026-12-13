@@ -114,11 +114,17 @@ async function boot() {
   let echoHideTimer = null;
 
   function sizeCanvas(cv) {
+    if (document.body.classList.contains('console-mode')) {
+      cv.width = 240;
+      cv.height = 144;
+      return;
+    }
     const dpr = Math.min(window.devicePixelRatio || 1, 2.0);
     cv.width = Math.max(1, Math.floor(window.innerWidth * dpr));
     cv.height = Math.max(1, Math.floor(window.innerHeight * dpr));
   }
 
+  new MutationObserver(() => sizeCanvas(canvas)).observe(document.body, { attributes: true, attributeFilter: ['class'] });
   window.addEventListener('resize', () => {
     if (canvas) sizeCanvas(canvas);
   });
@@ -183,6 +189,7 @@ async function boot() {
   await controller.restore();
 
   function onCanvasPointerDown(e) {
+    if (!e.isPrimary) return;
     canvas.setPointerCapture(e.pointerId);
     controller.beginSculpt({
       pointerId: e.pointerId,
@@ -217,7 +224,7 @@ async function boot() {
     cv.addEventListener('pointerdown', onCanvasPointerDown);
     cv.addEventListener('pointermove', onCanvasPointerMove);
     cv.addEventListener('pointerup', onCanvasPointerEnd);
-    cv.addEventListener('pointercancel', onCanvasPointerEnd);
+    cv.addEventListener('pointercancel', (e) => { if (e.isPrimary) controller.cancelSculpt(); });
     cv.addEventListener('pointerleave', () => { controller.leaveCanvas(); });
   }
 
@@ -261,7 +268,14 @@ async function boot() {
   creatureHost.choose(controller.selectedCreature);
   if (creatureSelect && creatureHost.mounted) creatureSelect.value = creatureHost.mounted;
 
+  // Inspect from the local Web Inspector without logging every frame.
+  const timing = { frames: 0, slowFrames: 0, maxIntervalMs: 0, drawMs: 0, missedWindows: 0 };
+  window.evoTiming = timing;
+  let lastSample = 0;
   host.subscribeFeatures((f) => {
+    if (lastSample && f.sampleRate > 0 && f.sampleEnd > lastSample)
+      timing.missedWindows += Math.max(0, Math.round((f.sampleEnd - lastSample) * 60 / f.sampleRate) - 1);
+    lastSample = f.sampleEnd;
     controller.receiveFeatures(f);
   });
 
@@ -442,11 +456,24 @@ async function boot() {
     apiModal.addEventListener('pointerup', (e) => { if (pressedOutside && isOutside(e)) apiModal.close(); });
   }
 
+  let lastFrame = 0;
+  document.addEventListener('visibilitychange', () => { lastFrame = 0; });
+  window.addEventListener('blur', () => {
+    controller.cancelSculpt();
+    heldKeys.clear();
+    controller.releaseAllVoices();
+  });
   function renderLoop(nowMs) {
     const sig = controller.stepFrame(nowMs);
-    const consoleOpen = consoleUi ? consoleUi.isConsoleActive() : false;
-    if (!consoleOpen && !document.hidden) {
+    if (!document.hidden) {
+      const interval = lastFrame ? nowMs - lastFrame : 0;
+      lastFrame = nowMs;
+      timing.frames++;
+      if (interval > 25) timing.slowFrames++;
+      timing.maxIntervalMs = Math.max(timing.maxIntervalMs, interval);
+      const start = performance.now();
       creatureHost.draw(sig);
+      timing.drawMs = performance.now() - start;
     }
     requestAnimationFrame(renderLoop);
   }

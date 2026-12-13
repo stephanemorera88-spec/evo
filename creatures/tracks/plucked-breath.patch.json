@@ -24,7 +24,7 @@
     "phase": 0,
     "rand": 1,
     "pan": 0,
-    "level": 0.8,
+    "level": 1,
     "warp1": {
       "mode": "off",
       "amount": 0,
@@ -207,9 +207,9 @@
     "routing": "series"
   },
   "env1": {
-    "attack": 4,
+    "attack": 9,
     "hold": 0,
-    "decay": 170,
+    "decay": 215,
     "sustain": 0,
     "release": 140,
     "bpm": 0,
@@ -427,7 +427,7 @@
     }
   },
   "master": {
-    "level": 0.8
+    "level": 1
   },
   "voice": {
     "poly": 16,

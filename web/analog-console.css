@@ -1613,3 +1613,15 @@ body.ac-mod-dragging .ac-knob-wrap.mod-drop-hover::after {
   font-size: 9.5px;
 }
 .ac-mod-menu-x:hover { background: rgba(255, 92, 72, 0.45); }
+
+/* Keep the active creature visible in the existing console brand area. */
+body.console-mode .ac-brand { visibility: hidden; min-width: 76px; }
+body.console-mode #glCanvas {
+  inset: 3px auto auto 24px;
+  width: 76px;
+  height: 36px;
+  object-fit: contain;
+  pointer-events: none;
+  z-index: 41;
+  border-radius: 5px;
+}

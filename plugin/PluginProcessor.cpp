@@ -23,13 +23,9 @@ EvoProcessor::EvoProcessor()
     {
         macroParams[(size_t) m] = new MacroParameter ("macro" + juce::String (m + 1), evo::Fresh::kMacroNames[m]);
         hostParams[(size_t) m] = macroParams[(size_t) m];
-        lastHostValues[(size_t) m] = 0.0f;
-        uiWrittenHostValues[(size_t) m].store (0.0f, std::memory_order_relaxed);
         addParameter (hostParams[(size_t) m]);
     }
     hostParams[kMasterSlot] = new juce::AudioParameterFloat (juce::ParameterID { "master_level", 1 }, "Master Level", 0.0f, 1.0f, 0.8f);
-    lastHostValues[kMasterSlot] = 0.8f;
-    uiWrittenHostValues[kMasterSlot].store (0.8f, std::memory_order_relaxed);
     addParameter (hostParams[kMasterSlot]);
 
     // A new instance starts with the default macro assignments, so a controller moves the sound before the editor
@@ -62,9 +58,6 @@ void EvoProcessor::notifyHostParam (int coreIndex, float value, bool gesture)
     if (slot < 0 || hostParams[(size_t) slot] == nullptr) return;
     auto* p = hostParams[(size_t) slot];
     const float clamped = std::clamp (value, 0.0f, 1.0f);
-    // Record the UI/state target atomically before notifying the host so the audio thread
-    // knows this change already came through the FIFO ramp and does not snap or race.
-    uiWrittenHostValues[(size_t) slot].store (clamped, std::memory_order_release);
     if (std::abs (p->get() - clamped) > 1e-5f)
     {
         if (gesture) p->beginChangeGesture();
@@ -75,24 +68,38 @@ void EvoProcessor::notifyHostParam (int coreIndex, float value, bool gesture)
 
 void EvoProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
-    currentSampleRate = sampleRate;
     core.prepare (sampleRate, std::max (64, samplesPerBlock));
-    midiCollector.reset (sampleRate);
+}
+
+bool EvoProcessor::queueNote (int note, float velocity) noexcept
+{
+    if (note < 0 || note > 127 || ! std::isfinite (velocity)) return false;
+    auto& held = auditionHeld[(size_t) note];
+    const bool on = velocity > 0.f;
+    if (! on && ! held) return false;
+    // Leave one slot per held pitch so a burst cannot strand a note or
+    // force an all-notes-off on the musician's other MIDI input.
+    if (on && noteQueue.getFreeSpace() < reservedReleases + (held ? 1 : 2)) return false;
+    const auto slot = noteQueue.write (1);
+    if (! slot.blockSize1) return false;
+    notes[(size_t) slot.startIndex1] = { note, std::clamp (velocity, 0.f, 1.f) };
+    if (on != held) reservedReleases += on ? 1 : -1;
+    held = on;
+    return true;
 }
 
 void EvoProcessor::syncHostParamsToCore() noexcept
 {
+    // Never spin waiting for host notifications. If the editor is publishing,
+    // defer reconciliation by one callback so the UI ramp can land intact.
+    const unsigned before = editSequence.load (std::memory_order_acquire);
+    core.applyPending();
+    if (before & 1u) return;
+    std::array<float, kNumHostParams> values;
+    for (int s = 0; s < kNumHostParams; ++s) values[s] = hostParamValue (s);
+    if (before != editSequence.load (std::memory_order_acquire)) return;
     for (int s = 0; s < kNumHostParams; ++s)
-    {
-        const float v = hostParams[(size_t) s]->get();
-        if (std::abs (v - lastHostValues[(size_t) s]) > 1e-6f)
-        {
-            lastHostValues[(size_t) s] = v;
-            const float uiTarget = uiWrittenHostValues[(size_t) s].load (std::memory_order_acquire);
-            if (std::abs (v - uiTarget) <= 1e-5f) continue; // originated from FIFO ramp; let the ramp play
-            core.setParamImmediate (coreIndexForHostSlot (s), v);
-        }
-    }
+        core.syncHostTarget (coreIndexForHostSlot (s), values[s]);
 }
 
 void EvoProcessor::dispatchMidiMessage (const juce::MidiMessage& m) noexcept
@@ -113,9 +120,15 @@ void EvoProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
     const int n = buffer.getNumSamples();
     if (n <= 0) return;
 
-    midiCollector.removeNextBlockOfMessages (midi, n);
-    core.applyPending();      // UI/language parameter writes land before this block
-    syncHostParamsToCore();   // DAW host automation takes effect lock-free
+    syncHostParamsToCore();
+    {
+        const auto queued = noteQueue.read (noteQueue.getNumReady());
+        queued.forEach ([this] (int i) {
+            const auto& event = notes[(size_t) i];
+            if (event.velocity > 0.f) core.noteOn (event.note, event.velocity);
+            else core.noteOff (event.note);
+        });
+    }
 
     if (auto* ph = getPlayHead())
         if (auto pos = ph->getPosition())
@@ -132,49 +145,113 @@ void EvoProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
         const int evSample = std::clamp (meta.samplePosition, cursor, n);
         if (evSample > cursor)
         {
-            core.process (L + cursor, R + cursor, evSample - cursor);
+            core.renderPendingBlock (L + cursor, R + cursor, evSample - cursor);
             cursor = evSample;
         }
-        dispatchMidiMessage (meta.getMessage());
+        if (meta.numBytes <= 3) dispatchMidiMessage (meta.getMessage());
     }
     if (cursor < n)
-        core.process (L + cursor, R + cursor, n - cursor);
+        core.renderPendingBlock (L + cursor, R + cursor, n - cursor);
 }
 
-int EvoProcessor::applyWrites (const juce::var& writes)
+namespace
 {
-    int applied = 0;
-    if (! writes.isArray()) return 0;
-    for (const auto& w : *writes.getArray())
+bool number (const juce::var& v)
+{
+    return (v.isInt() || v.isInt64() || v.isDouble()) && std::isfinite ((float) (double) v);
+}
+
+bool indexIn (const juce::var& v, int count)
+{
+    return number (v) && (double) v >= 0 && (double) v < count && (double) v == std::floor ((double) v);
+}
+
+template<class Info>
+bool validValue (const juce::var& v, const Info& info)
+{
+    if (! number (v)) return false;
+    const auto value = (float) (double) v;
+    return value >= info.min && value <= info.max && (info.type == 0 || std::floor (value) == value);
+}
+
+bool validTarget (const juce::var& index, const evo::RackSpec& rack)
+{
+    if (! indexIn (index, evo::kNumParams + evo::kNumSlotParamIds)) return false;
+    const int id = (int) index - evo::kNumParams;
+    if (id < 0) return true;
+    const int slot = id / evo::FX::kMaxSlotParams;
+    return slot < rack.slotCount &&
+           id % evo::FX::kMaxSlotParams < evo::FX::kTypes[rack.slots[slot].type].numParams;
+}
+}
+
+int EvoProcessor::applyEdits (const juce::Array<juce::var>& args)
+{
+    const juce::ScopedLock lock (editLock);
+    if (args.isEmpty() || ! args[0].isArray()) return -1;
+    const auto& writes = *args[0].getArray();
+    evo::RackSpec rack;
+    const bool structural = args.size() > 1 && ! args[1].isVoid() && ! args[1].isUndefined();
+    if (structural && ! decodeRack (args[1], rack)) return -1;
+    for (const auto& w : writes)
     {
-        const int index = (int) w.getProperty ("index", -1);
-        const float value = (float) (double) w.getProperty ("value", 0.0);
-        const float ramp = (float) (double) w.getProperty ("rampMs", 20.0);
-        if (core.setParamTarget (index, value, ramp))
+        const auto ramp = w.getProperty ("rampMs", 20.0);
+        const auto& current = structural ? rack : core.rackSpec();
+        if (! validTarget (w["index"], current) || ! number (ramp) || (double) ramp < 0) return -1;
+        const int i = (int) w["index"];
+        if (i < evo::kNumParams)
         {
-            ++applied;
-            notifyHostParam (index, value, true);
+            if (! validValue (w["value"], evo::kParams[i])) return -1;
+        }
+        else
+        {
+            const int id = i - evo::kNumParams;
+            const auto& slot = current.slots[id / evo::FX::kMaxSlotParams];
+            if (! validValue (w["value"], evo::FX::kTypes[slot.type].params[id % evo::FX::kMaxSlotParams])) return -1;
         }
     }
-    return applied;
+    editSequence.fetch_add (1);
+    core.beginEdits();
+    for (const auto& w : writes)
+    {
+        const int i = (int) w["index"];
+        const float value = (float) (double) w["value"];
+        core.setParamTarget (i, value, (float) (double) w.getProperty ("rampMs", 20.0));
+    }
+    if (structural) core.publishRack (rack);
+    if (args.size() > 2 && args[2].isString()) patchJson = args[2].toString();
+    if (args.size() > 3 && args[3].isString()) sessionJson = args[3].toString();
+    core.endEdits();
+    for (const auto& w : writes) notifyHostParam ((int) w["index"], (float) (double) w["value"], true);
+    editSequence.fetch_add (1);
+    updateMacroNames();
+    return writes.size();
 }
 
-bool EvoProcessor::applyRack (const juce::var& rack)
+bool EvoProcessor::decodeRack (const juce::var& rack, evo::RackSpec& spec)
 {
-    if (! rack.isObject()) return false;
-    evo::RackSpec spec;
+    if (! rack.isObject() || ! rack["slots"].isArray() || ! rack["rows"].isArray()) return false;
     if (auto* slots = rack.getProperty ("slots", juce::var()).getArray())
     {
         for (const auto& s : *slots)
         {
-            if (spec.slotCount >= evo::kMaxSlots) break;
+            if (spec.slotCount >= evo::kMaxSlots) return false;
             auto& slot = spec.slots[spec.slotCount];
-            slot.type = (int) s.getProperty ("type", -1);
-            if (slot.type < 0 || slot.type >= (int) evo::FX::Type::COUNT) continue;
-            slot.bus = std::clamp ((int) s.getProperty ("bus", 0), 0, evo::kMaxBuses - 1);
-            slot.band = std::clamp ((int) s.getProperty ("band", 0), 0, 3);
-            if (auto* p = s.getProperty ("p", juce::var()).getArray())
-                for (int i = 0; i < p->size() && i < evo::FX::kMaxSlotParams; ++i) slot.p[i] = (float) (double) (*p)[i];
+            if (! indexIn (s["type"], (int) evo::FX::Type::COUNT) ||
+                ! indexIn (s.getProperty ("bus", 0), evo::kMaxBuses) ||
+                ! indexIn (s.getProperty ("band", 0), 4)) return false;
+            slot.type = (int) s["type"];
+            slot.bus = (int) s.getProperty ("bus", 0);
+            slot.band = (int) s.getProperty ("band", 0);
+            const auto* p = s["p"].getArray();
+            const auto& type = evo::FX::kTypes[slot.type];
+            // Browser edits use the exact arity. Native saved states include padding.
+            if (! p || p->size() < type.numParams || p->size() > evo::FX::kMaxSlotParams) return false;
+            for (int i = 0; i < p->size(); ++i)
+            {
+                if (i < type.numParams ? ! validValue ((*p)[i], type.params[i]) : ! number ((*p)[i])) return false;
+                slot.p[i] = (float) (double) (*p)[i];
+            }
             ++spec.slotCount;
         }
     }
@@ -182,7 +259,10 @@ bool EvoProcessor::applyRack (const juce::var& rack)
     {
         for (const auto& r : *rows)
         {
-            if (spec.rowCount >= evo::kMaxRows) break;
+            if (spec.rowCount >= evo::kMaxRows) return false;
+            if (! indexIn (r["source"], evo::kNumModSources) || ! validTarget (r["target"], spec) ||
+                ! number (r["amount"]) || ! number (r.getProperty ("curve", 0.0)) ||
+                ! indexIn (r.getProperty ("aux", 0), evo::kNumModSources + 1)) return false;
             auto& row = spec.rows[spec.rowCount];
             row.source = (int) r.getProperty ("source", 0);
             row.target = (int) r.getProperty ("target", -1);
@@ -190,16 +270,15 @@ bool EvoProcessor::applyRack (const juce::var& rack)
             row.curve = std::clamp ((float) (double) r.getProperty ("curve", 0.0), -1.0f, 1.0f);
             row.aux = std::clamp ((int) r.getProperty ("aux", 0), 0, evo::kNumModSources);
             row.bypass = (bool) r.getProperty ("bypass", false);
-            if (row.target < 0) continue;
             ++spec.rowCount;
         }
     }
-    core.publishRack (spec);
     return true;
 }
 
 void EvoProcessor::getStateInformation (juce::MemoryBlock& dest)
 {
+    const juce::ScopedLock lock (editLock);
     auto* o = new juce::DynamicObject();
     o->setProperty ("version", 2);
     o->setProperty ("patch", patchJson);
@@ -244,6 +323,17 @@ void EvoProcessor::setStateInformation (const void* data, int size)
     const juce::String text = juce::String::fromUTF8 ((const char*) data, size);
     const auto v = juce::JSON::parse (text);
     if (! v.isObject()) return;
+    const juce::ScopedLock lock (editLock);
+    evo::RackSpec rack;
+    if (v.hasProperty ("params"))
+    {
+        if (! v["params"].isArray()) return;
+        for (const auto& value : *v["params"].getArray())
+            if (! number (value)) return;
+    }
+    if (v.hasProperty ("rack") && ! decodeRack (v["rack"], rack)) return;
+    editSequence.fetch_add (1);
+    core.beginEdits();
     patchJson = v.getProperty ("patch", "").toString();
     sessionJson = v.getProperty ("session", "").toString();
     if (auto* params = v.getProperty ("params", juce::var()).getArray())
@@ -255,7 +345,9 @@ void EvoProcessor::setStateInformation (const void* data, int size)
             notifyHostParam (i, val, false);
         }
     }
-    if (! applyRack (v.getProperty ("rack", juce::var()))) core.publishRack (evo::RackSpec {});
+    core.publishRack (rack);
+    core.endEdits();
+    editSequence.fetch_add (1);
     updateMacroNames();
 }
 
