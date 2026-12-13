@@ -202,3 +202,47 @@ test("alive-3d keeps a lit centre through tiny and oversized resizes", async (t)
     assert.ok(rgb > 0 && rgb < 765, w + "x" + h);
   }
 });
+
+test("alive-3d resumes after WebGL context loss and can still resize", async (t) => {
+  if (skipWithoutBrowser(t)) return;
+  const results = await renderer.evaluate(async () => {
+    const create = (await import("/creatures/alive-3d/creature.js")).default;
+    const canvas = document.createElement("canvas");
+    const gl = canvas.getContext("webgl2");
+    const ext = gl.getExtension("WEBGL_lose_context");
+    if (!ext) return null;
+    const creature = create(canvas);
+    const draw = () => creature.draw({ dt: 1 / 60, awake: 1, level: 0.1, warp: 0.6 });
+    const waitFor = (name) => new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(name + " timed out")), 5000);
+      canvas.addEventListener(name, () => { clearTimeout(timer); resolve(); }, { once: true });
+    });
+    try {
+      await creature.ready;
+      draw();
+      const lost = waitFor("webglcontextlost");
+      ext.loseContext();
+      await lost;
+      draw();
+      await new Promise(resolve => setTimeout(resolve, 100));
+      const restored = waitFor("webglcontextrestored");
+      ext.restoreContext();
+      await restored;
+      await creature.ready;
+      return [300, 480].map(width => {
+        canvas.width = width;
+        draw();
+        const pixel = new Uint8Array(4);
+        gl.readPixels(width >> 1, 75, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+        return { error: gl.getError(), rgb: pixel[0] + pixel[1] + pixel[2] };
+      });
+    } finally {
+      creature.dispose();
+    }
+  });
+  if (!results) return t.skip("WEBGL_lose_context unavailable");
+  for (const { error, rgb } of results) {
+    assert.equal(error, 0);
+    assert.ok(rgb > 0 && rgb < 765);
+  }
+});
