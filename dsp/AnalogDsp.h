@@ -533,7 +533,7 @@ struct CompactConvolver
     static constexpr int kBufSize = 65536;
     static constexpr int kMask = kBufSize - 1;
     std::vector<float> buf[2];
-    int w = 0;
+    int w = 0, valid = 0;
     float dampState[2] = {}, tiltState[2] = {}, diffuse[2][4] = {};
 
     struct Voicing { float tapMsL[kTaps]; float tapMsR[kTaps]; float sign[kTaps]; float decayShape; float feedback; float dampScale; };
@@ -563,12 +563,12 @@ struct CompactConvolver
     void prepare()
     {
         for (int c = 0; c < 2; ++c) { buf[c].assign (kBufSize, 0.f); dampState[c] = tiltState[c] = 0.f; for (float& d : diffuse[c]) d = 0.f; }
-        w = 0;
+        w = valid = 0;
     }
     void clear() noexcept
     {
-        for (int c = 0; c < 2; ++c) { std::fill (buf[c].begin(), buf[c].end(), 0.f); dampState[c] = tiltState[c] = 0.f; for (float& d : diffuse[c]) d = 0.f; }
-        w = 0;
+        for (int c = 0; c < 2; ++c) { dampState[c] = tiltState[c] = 0.f; for (float& d : diffuse[c]) d = 0.f; }
+        w = valid = 0;
     }
     inline void processSample (int voicingIndex, float inL, float inR, float size01, float tone, float preDelayMs, float attack01, float damp01, float decay01, float irGainDb, float mix01, float sr, float& outL, float& outR) noexcept
     {
@@ -595,10 +595,11 @@ struct CompactConvolver
             const float weight = vc.sign[t] * envAttack * envDecay * 0.22f;
             const int dL = std::clamp ((int) (preSamp + vc.tapMsL[t] * stretch * 0.001f * sr), 1, kMask - 2);
             const int dR = std::clamp ((int) (preSamp + vc.tapMsR[t] * stretch * 0.001f * sr), 1, kMask - 2);
-            sumL += buf[0][(size_t) ((w - dL) & kMask)] * weight;
-            sumR += buf[1][(size_t) ((w - dR) & kMask)] * weight;
+            if (dL <= valid) sumL += buf[0][(size_t) ((w - dL) & kMask)] * weight;
+            if (dR <= valid) sumR += buf[1][(size_t) ((w - dR) & kMask)] * weight;
         }
         w = (w + 1) & kMask;
+        valid = std::min (valid + 1, kMask);
 
         dampState[0] += (sumL - dampState[0]) * dampCoef;
         dampState[1] += (sumR - dampState[1]) * dampCoef;
