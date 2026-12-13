@@ -1,6 +1,6 @@
 # Language regression results
 
-Run 2026-12-09T14:44:47.295Z on node v26.12.1. Every sentence goes through lang/session.mjs, the same code the plugin page runs.
+Run 2026-12-13T12:26:49.674Z on node v26.15.0. Every sentence goes through lang/session.mjs, the same code the plugin page runs.
 
 ## Live session, 2026-11-03 (page.log 03:02 to 03:07)
 
@@ -406,6 +406,19 @@ Run 2026-12-09T14:44:47.295Z on node v26.12.1. Every sentence goes through lang/
 | macro five to resonance | a number word names the macro: macro 5 on Filter 1 resonance | PASS | Macro 5 moves Filter 1 resonance by 50 percent; it no longer moves Filter 1 cutoff (now called Resonance) |
 | macro five to resonance | clean | PASS | Macro 5 moves Filter 1 resonance by 50 percent; it no longer moves Filter 1 cutoff (now called Resonance) |
 
+## first-time bare words on the fresh patch (2026-12-13 recording)
+
+| sentence | check | result | echo |
+|---|---|---|---|
+| distortion | distortion added | PASS | Distortion added |
+| distortion | clean | PASS | Distortion added |
+| wobble | LFO 2 modulates oscA.wtPos (or filter1.cutoff when Filter 1 is on) | PASS | LFO 2 moves Oscillator A WT position by 25 percent |
+| wobble | clean | PASS | LFO 2 moves Oscillator A WT position by 25 percent |
+| add delay | delay added | PASS | Delay added |
+| add delay | clean | PASS | Delay added |
+| reverb | existing fresh-patch reverb raised above mix 0 without duplicating slot | PASS | Reverb mix: 0 to 0.15 |
+| reverb | clean | PASS | Reverb mix: 0 to 0.15 |
+
 ## seed pill: A wavetable to vocal, wider, heartbeat centred
 
 | sentence | check | result | echo |
@@ -630,5 +643,302 @@ Run 2026-12-09T14:44:47.295Z on node v26.12.1. Every sentence goes through lang/
 | Relative amounts: multiplier forms | "double the reverb" from reverb {"mix":0.3} gives 0.6 | PASS | Reverb mix: 0.3 to 0.6 |
 | Relative amounts: multiplier forms | "halve the reverb" from reverb {"mix":0.3} gives 0.15 | PASS | Reverb mix: 0.3 to 0.15 |
 | Relative amounts: multiplier forms | "pitch up by a third" from oscA.semi 0, oscB.on 0 gives 4 | PASS | Oscillator A semitones: 0 semitones to 4 semitones |
+| Bare & add rack modules | covers all 16 rack module types | PASS | 16 types |
+| Bare & add rack modules | "distortion" -> distortion | PASS | Distortion added |
+| Bare & add rack modules | "add distortion" -> distortion | PASS | Distortion added |
+| Bare & add rack modules | "distort" -> distortion | PASS | Distortion added |
+| Bare & add rack modules | "add distort" -> distortion | PASS | Distortion added |
+| Bare & add rack modules | "dist" -> distortion | PASS | Distortion added |
+| Bare & add rack modules | "add dist" -> distortion | PASS | Distortion added |
+| Bare & add rack modules | "saturation" -> distortion | PASS | Distortion added |
+| Bare & add rack modules | "add saturation" -> distortion | PASS | Distortion added |
+| Bare & add rack modules | "saturate" -> distortion | PASS | Distortion added |
+| Bare & add rack modules | "add saturate" -> distortion | PASS | Distortion added |
+| Bare & add rack modules | "saturator" -> distortion | PASS | Distortion added |
+| Bare & add rack modules | "add saturator" -> distortion | PASS | Distortion added |
+| Bare & add rack modules | "drive" -> distortion | PASS | Distortion added |
+| Bare & add rack modules | "add drive" -> distortion | PASS | Distortion added |
+| Bare & add rack modules | "overdrive" -> distortion | PASS | Distortion added, overdrive |
+| Bare & add rack modules | "add overdrive" -> distortion | PASS | Distortion added, overdrive |
+| Bare & add rack modules | "fuzz" -> distortion | PASS | Distortion added |
+| Bare & add rack modules | "add fuzz" -> distortion | PASS | Distortion added |
+| Bare & add rack modules | "crunch" -> distortion | PASS | Distortion added |
+| Bare & add rack modules | "add crunch" -> distortion | PASS | Distortion added |
+| Bare & add rack modules | "grit" -> distortion | PASS | Distortion added |
+| Bare & add rack modules | "add grit" -> distortion | PASS | Distortion added |
+| Bare & add rack modules | "dirt" -> distortion | PASS | Distortion added |
+| Bare & add rack modules | "add dirt" -> distortion | PASS | Distortion added |
+| Bare & add rack modules | "bitcrush" -> distortion | PASS | Distortion added, downsample (bitcrush) |
+| Bare & add rack modules | "add bitcrush" -> distortion | PASS | Distortion added, downsample (bitcrush) |
+| Bare & add rack modules | "bitcrusher" -> distortion | PASS | Distortion added, downsample (bitcrush) |
+| Bare & add rack modules | "add bitcrusher" -> distortion | PASS | Distortion added, downsample (bitcrush) |
+| Bare & add rack modules | "crush" -> distortion | PASS | Distortion added, downsample (bitcrush) |
+| Bare & add rack modules | "add crush" -> distortion | PASS | Distortion added, downsample (bitcrush) |
+| Bare & add rack modules | "decimate" -> distortion | PASS | Distortion added, downsample (bitcrush) |
+| Bare & add rack modules | "add decimate" -> distortion | PASS | Distortion added, downsample (bitcrush) |
+| Bare & add rack modules | "lofi" -> distortion | PASS | Distortion added, downsample (bitcrush) |
+| Bare & add rack modules | "add lofi" -> distortion | PASS | Distortion added, downsample (bitcrush) |
+| Bare & add rack modules | "lo-fi" -> distortion | PASS | Distortion added, downsample (bitcrush) |
+| Bare & add rack modules | "add lo-fi" -> distortion | PASS | Distortion added, downsample (bitcrush) |
+| Bare & add rack modules | "wavefold" -> distortion | PASS | Distortion added, sine fold |
+| Bare & add rack modules | "add wavefold" -> distortion | PASS | Distortion added, sine fold |
+| Bare & add rack modules | "wavefolder" -> distortion | PASS | Distortion added, sine fold |
+| Bare & add rack modules | "add wavefolder" -> distortion | PASS | Distortion added, sine fold |
+| Bare & add rack modules | "hard clip" -> distortion | PASS | Distortion added, hard clip |
+| Bare & add rack modules | "add hard clip" -> distortion | PASS | Distortion added, hard clip |
+| Bare & add rack modules | "soft clip" -> distortion | PASS | Distortion added, soft clip |
+| Bare & add rack modules | "add soft clip" -> distortion | PASS | Distortion added, soft clip |
+| Bare & add rack modules | "clipper" -> distortion | PASS | Distortion added, soft clip |
+| Bare & add rack modules | "add clipper" -> distortion | PASS | Distortion added, soft clip |
+| Bare & add rack modules | "tube distortion" -> distortion | PASS | Distortion added, tube |
+| Bare & add rack modules | "add tube distortion" -> distortion | PASS | Distortion added, tube |
+| Bare & add rack modules | repeat bare "distortion" when distortion is already in rack | PASS | Distortion drive: 0.35 to 0.5 |
+| Bare & add rack modules | "filter fx" -> filter | PASS | Filter FX cutoff: 632 Hz to 1004 Hz |
+| Bare & add rack modules | "add filter fx" -> filter | PASS | Filter FX cutoff: 632 Hz to 1004 Hz |
+| Bare & add rack modules | "filter effect" -> filter | PASS | Filter FX cutoff: 632 Hz to 1004 Hz |
+| Bare & add rack modules | "add filter effect" -> filter | PASS | Filter FX cutoff: 632 Hz to 1004 Hz |
+| Bare & add rack modules | "fx filter" -> filter | PASS | Filter FX cutoff: 632 Hz to 1004 Hz |
+| Bare & add rack modules | "add fx filter" -> filter | PASS | Filter FX cutoff: 632 Hz to 1004 Hz |
+| Bare & add rack modules | "filter module" -> filter | PASS | Filter FX cutoff: 632 Hz to 1004 Hz |
+| Bare & add rack modules | "add filter module" -> filter | PASS | Filter FX cutoff: 632 Hz to 1004 Hz |
+| Bare & add rack modules | "rack filter" -> filter | PASS | Filter FX cutoff: 632 Hz to 1004 Hz |
+| Bare & add rack modules | "add rack filter" -> filter | PASS | Filter FX cutoff: 632 Hz to 1004 Hz |
+| Bare & add rack modules | repeat bare "filter fx" when filter is already in rack | PASS | Filter FX cutoff: 1004 Hz to 1594 Hz |
+| Bare & add rack modules | "hyper" -> hyper | PASS | Hyper/Dimension dimMix: 0 to 0.15 |
+| Bare & add rack modules | "add hyper" -> hyper | PASS | Hyper/Dimension dimMix: 0 to 0.15 |
+| Bare & add rack modules | "hyper/dimension" -> hyper | PASS | Hyper/Dimension dimMix: 0 to 0.15 |
+| Bare & add rack modules | "add hyper/dimension" -> hyper | PASS | Hyper/Dimension dimMix: 0 to 0.15 |
+| Bare & add rack modules | "dimension" -> hyper | PASS | Hyper/Dimension dimMix: 0 to 0.15 |
+| Bare & add rack modules | "add dimension" -> hyper | PASS | Hyper/Dimension dimMix: 0 to 0.15 |
+| Bare & add rack modules | "hyper dimension" -> hyper | PASS | Hyper/Dimension dimMix: 0 to 0.15 |
+| Bare & add rack modules | "add hyper dimension" -> hyper | PASS | Hyper/Dimension dimMix: 0 to 0.15 |
+| Bare & add rack modules | "widener" -> hyper | PASS | Hyper/Dimension dimMix: 0 to 0.15 |
+| Bare & add rack modules | "add widener" -> hyper | PASS | Hyper/Dimension dimMix: 0 to 0.15 |
+| Bare & add rack modules | "stereo widener" -> hyper | PASS | Hyper/Dimension dimMix: 0 to 0.15 |
+| Bare & add rack modules | "add stereo widener" -> hyper | PASS | Hyper/Dimension dimMix: 0 to 0.15 |
+| Bare & add rack modules | "dimension expander" -> hyper | PASS | Hyper/Dimension dimMix: 0 to 0.15 |
+| Bare & add rack modules | "add dimension expander" -> hyper | PASS | Hyper/Dimension dimMix: 0 to 0.15 |
+| Bare & add rack modules | "super saw" -> hyper | PASS | Hyper/Dimension dimMix: 0 to 0.15 |
+| Bare & add rack modules | "add super saw" -> hyper | PASS | Hyper/Dimension dimMix: 0 to 0.15 |
+| Bare & add rack modules | "supersaw" -> hyper | PASS | Hyper/Dimension dimMix: 0 to 0.15 |
+| Bare & add rack modules | "add supersaw" -> hyper | PASS | Hyper/Dimension dimMix: 0 to 0.15 |
+| Bare & add rack modules | "thicken" -> hyper | PASS | Hyper/Dimension dimMix: 0 to 0.15 |
+| Bare & add rack modules | "add thicken" -> hyper | PASS | Hyper/Dimension dimMix: 0 to 0.15 |
+| Bare & add rack modules | repeat bare "hyper" when hyper is already in rack | PASS | Hyper/Dimension dimMix: 0.15 to 0.3 |
+| Bare & add rack modules | "delay" -> delay | PASS | Delay added |
+| Bare & add rack modules | "add delay" -> delay | PASS | Delay added |
+| Bare & add rack modules | "echo" -> delay | PASS | Delay added |
+| Bare & add rack modules | "add echo" -> delay | PASS | Delay added |
+| Bare & add rack modules | "ping pong" -> delay | PASS | Delay added, ping pong |
+| Bare & add rack modules | "add ping pong" -> delay | PASS | Delay added, ping pong |
+| Bare & add rack modules | "pingpong" -> delay | PASS | Delay added, ping pong |
+| Bare & add rack modules | "add pingpong" -> delay | PASS | Delay added, ping pong |
+| Bare & add rack modules | "slapback" -> delay | PASS | Delay added |
+| Bare & add rack modules | "add slapback" -> delay | PASS | Delay added |
+| Bare & add rack modules | "ping pong delay" -> delay | PASS | Delay added, ping pong |
+| Bare & add rack modules | "add ping pong delay" -> delay | PASS | Delay added, ping pong |
+| Bare & add rack modules | "slapback delay" -> delay | PASS | Delay added |
+| Bare & add rack modules | "add slapback delay" -> delay | PASS | Delay added |
+| Bare & add rack modules | repeat bare "delay" when delay is already in rack | PASS | Delay mix: 0.3 to 0.45 |
+| Bare & add rack modules | "reverb" -> reverb | PASS | Reverb mix: 0 to 0.15 |
+| Bare & add rack modules | "add reverb" -> reverb | PASS | Reverb mix: 0 to 0.15 |
+| Bare & add rack modules | "verb" -> reverb | PASS | Reverb mix: 0 to 0.15 |
+| Bare & add rack modules | "add verb" -> reverb | PASS | Reverb mix: 0 to 0.15 |
+| Bare & add rack modules | "room" -> reverb | PASS | Reverb mix: 0 to 0.15 |
+| Bare & add rack modules | "add room" -> reverb | PASS | Reverb mix: 0 to 0.15 |
+| Bare & add rack modules | "hall" -> reverb | PASS | Reverb mode: plate to hall · Reverb mix: 0 to 0.15 |
+| Bare & add rack modules | "add hall" -> reverb | PASS | Reverb mode: plate to hall · Reverb mix: 0 to 0.15 |
+| Bare & add rack modules | "plate" -> reverb | PASS | Reverb mix: 0 to 0.15 |
+| Bare & add rack modules | "add plate" -> reverb | PASS | Reverb mix: 0 to 0.15 |
+| Bare & add rack modules | "space" -> reverb | PASS | Reverb mix: 0 to 0.15 |
+| Bare & add rack modules | "add space" -> reverb | PASS | Reverb mix: 0 to 0.15 |
+| Bare & add rack modules | "ambience" -> reverb | PASS | Reverb mix: 0 to 0.15 |
+| Bare & add rack modules | "add ambience" -> reverb | PASS | Reverb mix: 0 to 0.15 |
+| Bare & add rack modules | "wash" -> reverb | PASS | Reverb mix: 0 to 0.15 |
+| Bare & add rack modules | "add wash" -> reverb | PASS | Reverb mix: 0 to 0.15 |
+| Bare & add rack modules | "plate reverb" -> reverb | PASS | Reverb mix: 0 to 0.15 |
+| Bare & add rack modules | "add plate reverb" -> reverb | PASS | Reverb mix: 0 to 0.15 |
+| Bare & add rack modules | "hall reverb" -> reverb | PASS | Reverb mode: plate to hall · Reverb mix: 0 to 0.15 |
+| Bare & add rack modules | "add hall reverb" -> reverb | PASS | Reverb mode: plate to hall · Reverb mix: 0 to 0.15 |
+| Bare & add rack modules | "room reverb" -> reverb | PASS | Reverb mix: 0 to 0.15 |
+| Bare & add rack modules | "add room reverb" -> reverb | PASS | Reverb mix: 0 to 0.15 |
+| Bare & add rack modules | repeat bare "reverb" when reverb is already in rack | PASS | Reverb mix: 0.15 to 0.3 |
+| Bare & add rack modules | "compressor" -> compressor | PASS | Compressor added |
+| Bare & add rack modules | "add compressor" -> compressor | PASS | Compressor added |
+| Bare & add rack modules | "compression" -> compressor | PASS | Compressor added |
+| Bare & add rack modules | "add compression" -> compressor | PASS | Compressor added |
+| Bare & add rack modules | "compress" -> compressor | PASS | Compressor added |
+| Bare & add rack modules | "add compress" -> compressor | PASS | Compressor added |
+| Bare & add rack modules | "comp" -> compressor | PASS | Compressor added |
+| Bare & add rack modules | "add comp" -> compressor | PASS | Compressor added |
+| Bare & add rack modules | "ott" -> compressor | PASS | Compressor added, multiband on |
+| Bare & add rack modules | "add ott" -> compressor | PASS | Compressor added, multiband on |
+| Bare & add rack modules | "multiband" -> compressor | PASS | Compressor added, multiband on |
+| Bare & add rack modules | "add multiband" -> compressor | PASS | Compressor added, multiband on |
+| Bare & add rack modules | "multiband compressor" -> compressor | PASS | Compressor added, multiband on |
+| Bare & add rack modules | "add multiband compressor" -> compressor | PASS | Compressor added, multiband on |
+| Bare & add rack modules | "squash" -> compressor | PASS | Compressor added |
+| Bare & add rack modules | "add squash" -> compressor | PASS | Compressor added |
+| Bare & add rack modules | "glue" -> compressor | PASS | Compressor added |
+| Bare & add rack modules | "add glue" -> compressor | PASS | Compressor added |
+| Bare & add rack modules | "limiter" -> compressor | PASS | Compressor added, ratio 20 |
+| Bare & add rack modules | "add limiter" -> compressor | PASS | Compressor added, ratio 20 |
+| Bare & add rack modules | repeat bare "compressor" when compressor is already in rack | PASS | Compressor threshold: -18 dB to -21 dB |
+| Bare & add rack modules | "eq" -> eq | PASS | Equalizer added · The Equalizer gains are at 0 dB, so it changes nothing until a band is raised or cut |
+| Bare & add rack modules | "add eq" -> eq | PASS | Equalizer added · The Equalizer gains are at 0 dB, so it changes nothing until a band is raised or cut |
+| Bare & add rack modules | "equalizer" -> eq | PASS | Equalizer added · The Equalizer gains are at 0 dB, so it changes nothing until a band is raised or cut |
+| Bare & add rack modules | "add equalizer" -> eq | PASS | Equalizer added · The Equalizer gains are at 0 dB, so it changes nothing until a band is raised or cut |
+| Bare & add rack modules | "equaliser" -> eq | PASS | Equalizer added · The Equalizer gains are at 0 dB, so it changes nothing until a band is raised or cut |
+| Bare & add rack modules | "add equaliser" -> eq | PASS | Equalizer added · The Equalizer gains are at 0 dB, so it changes nothing until a band is raised or cut |
+| Bare & add rack modules | repeat bare "eq" when eq is already in rack | PASS | Equalizer is already in the rack |
+| Bare & add rack modules | "utility" -> utility | PASS | Utility added |
+| Bare & add rack modules | "add utility" -> utility | PASS | Utility added |
+| Bare & add rack modules | "mono bass" -> utility | PASS | Utility added |
+| Bare & add rack modules | "add mono bass" -> utility | PASS | Utility added |
+| Bare & add rack modules | "bass mono" -> utility | PASS | Utility added |
+| Bare & add rack modules | "add bass mono" -> utility | PASS | Utility added |
+| Bare & add rack modules | "polarity" -> utility | PASS | Utility added |
+| Bare & add rack modules | "add polarity" -> utility | PASS | Utility added |
+| Bare & add rack modules | "invert" -> utility | PASS | Utility added |
+| Bare & add rack modules | "add invert" -> utility | PASS | Utility added |
+| Bare & add rack modules | repeat bare "utility" when utility is already in rack | PASS | Utility is already in the rack |
+| Bare & add rack modules | "chorus" -> chorus | PASS | Chorus added |
+| Bare & add rack modules | "add chorus" -> chorus | PASS | Chorus added |
+| Bare & add rack modules | "ensemble" -> chorus | PASS | Chorus added |
+| Bare & add rack modules | "add ensemble" -> chorus | PASS | Chorus added |
+| Bare & add rack modules | repeat bare "chorus" when chorus is already in rack | PASS | Chorus mix: 0.5 to 0.65 |
+| Bare & add rack modules | "phaser" -> phaser | PASS | Phaser added |
+| Bare & add rack modules | "add phaser" -> phaser | PASS | Phaser added |
+| Bare & add rack modules | "phase shifter" -> phaser | PASS | Phaser added |
+| Bare & add rack modules | "add phase shifter" -> phaser | PASS | Phaser added |
+| Bare & add rack modules | repeat bare "phaser" when phaser is already in rack | PASS | Phaser mix: 0.5 to 0.65 |
+| Bare & add rack modules | "flanger" -> flanger | PASS | Flanger added |
+| Bare & add rack modules | "add flanger" -> flanger | PASS | Flanger added |
+| Bare & add rack modules | "flange" -> flanger | PASS | Flanger added |
+| Bare & add rack modules | "add flange" -> flanger | PASS | Flanger added |
+| Bare & add rack modules | "flanging" -> flanger | PASS | Flanger added |
+| Bare & add rack modules | "add flanging" -> flanger | PASS | Flanger added |
+| Bare & add rack modules | repeat bare "flanger" when flanger is already in rack | PASS | Flanger mix: 0.5 to 0.65 |
+| Bare & add rack modules | "bode" -> bode | PASS | Bode frequency shifter added |
+| Bare & add rack modules | "add bode" -> bode | PASS | Bode frequency shifter added |
+| Bare & add rack modules | "bode frequency shifter" -> bode | PASS | Bode frequency shifter added |
+| Bare & add rack modules | "add bode frequency shifter" -> bode | PASS | Bode frequency shifter added |
+| Bare & add rack modules | "bode shifter" -> bode | PASS | Bode frequency shifter added |
+| Bare & add rack modules | "add bode shifter" -> bode | PASS | Bode frequency shifter added |
+| Bare & add rack modules | "frequency shifter" -> bode | PASS | Bode frequency shifter added |
+| Bare & add rack modules | "add frequency shifter" -> bode | PASS | Bode frequency shifter added |
+| Bare & add rack modules | "freq shifter" -> bode | PASS | Bode frequency shifter added |
+| Bare & add rack modules | "add freq shifter" -> bode | PASS | Bode frequency shifter added |
+| Bare & add rack modules | "freq shift" -> bode | PASS | Bode frequency shifter added |
+| Bare & add rack modules | "add freq shift" -> bode | PASS | Bode frequency shifter added |
+| Bare & add rack modules | "shifter" -> bode | PASS | Bode frequency shifter added |
+| Bare & add rack modules | "add shifter" -> bode | PASS | Bode frequency shifter added |
+| Bare & add rack modules | repeat bare "bode" when bode is already in rack | PASS | Bode frequency shifter mix: 0.5 to 0.65 |
+| Bare & add rack modules | "convolve" -> convolve | PASS | Convolve added |
+| Bare & add rack modules | "add convolve" -> convolve | PASS | Convolve added |
+| Bare & add rack modules | "convolver" -> convolve | PASS | Convolve added |
+| Bare & add rack modules | "add convolver" -> convolve | PASS | Convolve added |
+| Bare & add rack modules | "convolution" -> convolve | PASS | Convolve added |
+| Bare & add rack modules | "add convolution" -> convolve | PASS | Convolve added |
+| Bare & add rack modules | "convolution reverb" -> convolve | PASS | Convolve added |
+| Bare & add rack modules | "add convolution reverb" -> convolve | PASS | Convolve added |
+| Bare & add rack modules | "ir reverb" -> convolve | PASS | Convolve added |
+| Bare & add rack modules | "add ir reverb" -> convolve | PASS | Convolve added |
+| Bare & add rack modules | "spring reverb" -> convolve | PASS | Convolve added, ir spring_tank |
+| Bare & add rack modules | "add spring reverb" -> convolve | PASS | Convolve added, ir spring_tank |
+| Bare & add rack modules | "impulse" -> convolve | PASS | Convolve added |
+| Bare & add rack modules | "add impulse" -> convolve | PASS | Convolve added |
+| Bare & add rack modules | "ir" -> convolve | PASS | Convolve added |
+| Bare & add rack modules | "add ir" -> convolve | PASS | Convolve added |
+| Bare & add rack modules | "cabinet" -> convolve | PASS | Convolve added, ir analog_cab |
+| Bare & add rack modules | "add cabinet" -> convolve | PASS | Convolve added, ir analog_cab |
+| Bare & add rack modules | "cab" -> convolve | PASS | Convolve added, ir analog_cab |
+| Bare & add rack modules | "add cab" -> convolve | PASS | Convolve added, ir analog_cab |
+| Bare & add rack modules | "cab sim" -> convolve | PASS | Convolve added, ir analog_cab |
+| Bare & add rack modules | "add cab sim" -> convolve | PASS | Convolve added, ir analog_cab |
+| Bare & add rack modules | repeat bare "convolve" when convolve is already in rack | PASS | Convolve mix: 0.3 to 0.45 |
+| Bare & add rack modules | "splitter" -> splitter_lh | PASS | Splitter L/H added |
+| Bare & add rack modules | "add splitter" -> splitter_lh | PASS | Splitter L/H added |
+| Bare & add rack modules | "splitter l/h" -> splitter_lh | PASS | Splitter L/H added |
+| Bare & add rack modules | "add splitter l/h" -> splitter_lh | PASS | Splitter L/H added |
+| Bare & add rack modules | "band splitter" -> splitter_lh | PASS | Splitter L/H added |
+| Bare & add rack modules | "add band splitter" -> splitter_lh | PASS | Splitter L/H added |
+| Bare & add rack modules | "2 band splitter" -> splitter_lh | PASS | Splitter L/H added |
+| Bare & add rack modules | "add 2 band splitter" -> splitter_lh | PASS | Splitter L/H added |
+| Bare & add rack modules | "two band splitter" -> splitter_lh | PASS | Splitter L/H added |
+| Bare & add rack modules | "add two band splitter" -> splitter_lh | PASS | Splitter L/H added |
+| Bare & add rack modules | "2-band splitter" -> splitter_lh | PASS | Splitter L/H added |
+| Bare & add rack modules | "add 2-band splitter" -> splitter_lh | PASS | Splitter L/H added |
+| Bare & add rack modules | "low high splitter" -> splitter_lh | PASS | Splitter L/H added |
+| Bare & add rack modules | "add low high splitter" -> splitter_lh | PASS | Splitter L/H added |
+| Bare & add rack modules | "low/high splitter" -> splitter_lh | PASS | Splitter L/H added |
+| Bare & add rack modules | "add low/high splitter" -> splitter_lh | PASS | Splitter L/H added |
+| Bare & add rack modules | "l/h splitter" -> splitter_lh | PASS | Splitter L/H added |
+| Bare & add rack modules | "add l/h splitter" -> splitter_lh | PASS | Splitter L/H added |
+| Bare & add rack modules | "2 band split" -> splitter_lh | PASS | Splitter L/H added |
+| Bare & add rack modules | "add 2 band split" -> splitter_lh | PASS | Splitter L/H added |
+| Bare & add rack modules | "low high split" -> splitter_lh | PASS | Splitter L/H added |
+| Bare & add rack modules | "add low high split" -> splitter_lh | PASS | Splitter L/H added |
+| Bare & add rack modules | "split lows highs" -> splitter_lh | PASS | Splitter L/H added |
+| Bare & add rack modules | "add split lows highs" -> splitter_lh | PASS | Splitter L/H added |
+| Bare & add rack modules | repeat bare "splitter" when splitter_lh is already in rack | PASS | Splitter L/H is already in the rack |
+| Bare & add rack modules | "splitter l/m/h" -> splitter_lmh | PASS | Splitter L/M/H added |
+| Bare & add rack modules | "add splitter l/m/h" -> splitter_lmh | PASS | Splitter L/M/H added |
+| Bare & add rack modules | "3 band splitter" -> splitter_lmh | PASS | Splitter L/M/H added |
+| Bare & add rack modules | "add 3 band splitter" -> splitter_lmh | PASS | Splitter L/M/H added |
+| Bare & add rack modules | "three band splitter" -> splitter_lmh | PASS | Splitter L/M/H added |
+| Bare & add rack modules | "add three band splitter" -> splitter_lmh | PASS | Splitter L/M/H added |
+| Bare & add rack modules | "3-band splitter" -> splitter_lmh | PASS | Splitter L/M/H added |
+| Bare & add rack modules | "add 3-band splitter" -> splitter_lmh | PASS | Splitter L/M/H added |
+| Bare & add rack modules | "3 band split" -> splitter_lmh | PASS | Splitter L/M/H added |
+| Bare & add rack modules | "add 3 band split" -> splitter_lmh | PASS | Splitter L/M/H added |
+| Bare & add rack modules | "three band split" -> splitter_lmh | PASS | Splitter L/M/H added |
+| Bare & add rack modules | "add three band split" -> splitter_lmh | PASS | Splitter L/M/H added |
+| Bare & add rack modules | "low mid high splitter" -> splitter_lmh | PASS | Splitter L/M/H added |
+| Bare & add rack modules | "add low mid high splitter" -> splitter_lmh | PASS | Splitter L/M/H added |
+| Bare & add rack modules | "l/m/h splitter" -> splitter_lmh | PASS | Splitter L/M/H added |
+| Bare & add rack modules | "add l/m/h splitter" -> splitter_lmh | PASS | Splitter L/M/H added |
+| Bare & add rack modules | "multiband splitter" -> splitter_lmh | PASS | Splitter L/M/H added |
+| Bare & add rack modules | "add multiband splitter" -> splitter_lmh | PASS | Splitter L/M/H added |
+| Bare & add rack modules | "multiband split" -> splitter_lmh | PASS | Splitter L/M/H added |
+| Bare & add rack modules | "add multiband split" -> splitter_lmh | PASS | Splitter L/M/H added |
+| Bare & add rack modules | "low mid high split" -> splitter_lmh | PASS | Splitter L/M/H added |
+| Bare & add rack modules | "add low mid high split" -> splitter_lmh | PASS | Splitter L/M/H added |
+| Bare & add rack modules | repeat bare "splitter l/m/h" when splitter_lmh is already in rack | PASS | Splitter L/M/H is already in the rack |
+| Bare & add rack modules | "splitter m/s" -> splitter_ms | PASS | Splitter M/S added |
+| Bare & add rack modules | "add splitter m/s" -> splitter_ms | PASS | Splitter M/S added |
+| Bare & add rack modules | "mid side splitter" -> splitter_ms | PASS | Splitter M/S added |
+| Bare & add rack modules | "add mid side splitter" -> splitter_ms | PASS | Splitter M/S added |
+| Bare & add rack modules | "mid-side splitter" -> splitter_ms | PASS | Splitter M/S added |
+| Bare & add rack modules | "add mid-side splitter" -> splitter_ms | PASS | Splitter M/S added |
+| Bare & add rack modules | "mid/side splitter" -> splitter_ms | PASS | Splitter M/S added |
+| Bare & add rack modules | "add mid/side splitter" -> splitter_ms | PASS | Splitter M/S added |
+| Bare & add rack modules | "m/s splitter" -> splitter_ms | PASS | Splitter M/S added |
+| Bare & add rack modules | "add m/s splitter" -> splitter_ms | PASS | Splitter M/S added |
+| Bare & add rack modules | "ms splitter" -> splitter_ms | PASS | Splitter M/S added |
+| Bare & add rack modules | "add ms splitter" -> splitter_ms | PASS | Splitter M/S added |
+| Bare & add rack modules | "ms split" -> splitter_ms | PASS | Splitter M/S added |
+| Bare & add rack modules | "add ms split" -> splitter_ms | PASS | Splitter M/S added |
+| Bare & add rack modules | "mid side split" -> splitter_ms | PASS | Splitter M/S added |
+| Bare & add rack modules | "add mid side split" -> splitter_ms | PASS | Splitter M/S added |
+| Bare & add rack modules | "m/s split" -> splitter_ms | PASS | Splitter M/S added |
+| Bare & add rack modules | "add m/s split" -> splitter_ms | PASS | Splitter M/S added |
+| Bare & add rack modules | "mid side" -> splitter_ms | PASS | Splitter M/S added |
+| Bare & add rack modules | "add mid side" -> splitter_ms | PASS | Splitter M/S added |
+| Bare & add rack modules | repeat bare "splitter m/s" when splitter_ms is already in rack | PASS | Splitter M/S is already in the rack |
+| Bare & add filter forms | "filter" switches Filter 1 on and feeds it (or asks) | PASS | Filter 1 on · Oscillator A into Filter 1 · Oscillator B into Filter 1 |
+| Bare & add filter forms | "add filter" switches Filter 1 on and feeds it (or asks) | PASS | Filter 1 on · Oscillator A into Filter 1 · Oscillator B into Filter 1 |
+| Bare & add filter forms | "low pass" switches Filter 1 on and feeds it (or asks) | PASS | Filter 1 on as a 12 dB low pass · Oscillator A into Filter 1 · Oscillator B into Filter 1 |
+| Bare & add filter forms | "add low pass" switches Filter 1 on and feeds it (or asks) | PASS | Filter 1 on as a 12 dB low pass · Oscillator A into Filter 1 · Oscillator B into Filter 1 |
+| Bare & add filter forms | "low-pass" switches Filter 1 on and feeds it (or asks) | PASS | Filter 1 on as a 12 dB low pass · Oscillator A into Filter 1 · Oscillator B into Filter 1 |
+| Bare & add filter forms | "add low-pass" switches Filter 1 on and feeds it (or asks) | PASS | Filter 1 on as a 12 dB low pass · Oscillator A into Filter 1 · Oscillator B into Filter 1 |
+| Bare & add filter forms | "high pass" switches Filter 1 on and feeds it (or asks) | PASS | Filter 1 on as a 12 dB high pass · Oscillator A into Filter 1 · Oscillator B into Filter 1 |
+| Bare & add filter forms | "add high pass" switches Filter 1 on and feeds it (or asks) | PASS | Filter 1 on as a 12 dB high pass · Oscillator A into Filter 1 · Oscillator B into Filter 1 |
+| Bare & add filter forms | "high-pass" switches Filter 1 on and feeds it (or asks) | PASS | Filter 1 on as a 12 dB high pass · Oscillator A into Filter 1 · Oscillator B into Filter 1 |
+| Bare & add filter forms | "add high-pass" switches Filter 1 on and feeds it (or asks) | PASS | Filter 1 on as a 12 dB high pass · Oscillator A into Filter 1 · Oscillator B into Filter 1 |
+| Bare & add filter forms | "band pass" switches Filter 1 on and feeds it (or asks) | PASS | Filter 1 on as a band pass · Oscillator A into Filter 1 · Oscillator B into Filter 1 |
+| Bare & add filter forms | "add band pass" switches Filter 1 on and feeds it (or asks) | PASS | Filter 1 on as a band pass · Oscillator A into Filter 1 · Oscillator B into Filter 1 |
+| Bare & add filter forms | "band-pass" switches Filter 1 on and feeds it (or asks) | PASS | Filter 1 on as a band pass · Oscillator A into Filter 1 · Oscillator B into Filter 1 |
+| Bare & add filter forms | "add band-pass" switches Filter 1 on and feeds it (or asks) | PASS | Filter 1 on as a band pass · Oscillator A into Filter 1 · Oscillator B into Filter 1 |
 
-**504 passed, 0 failed.**
+**809 passed, 0 failed.**
