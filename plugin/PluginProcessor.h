@@ -68,6 +68,7 @@ public:
     void setStateInformation (const void*, int) override;
 
     // Message thread API used by the editor.
+    unsigned stateRevision() const noexcept { return recalled.load (std::memory_order_acquire); }
     int applyEdits (const juce::Array<juce::var>&);
     juce::String getPatchJson() const { const juce::ScopedLock lock (editLock); return patchJson; }
     juce::String getSessionJson() const { const juce::ScopedLock lock (editLock); return sessionJson; }
@@ -88,6 +89,7 @@ private:
     std::array<unsigned char, 128> owners {};
     void dispatchNote (Source, int pitch, float velocity) noexcept;
     mutable juce::CriticalSection editLock; // only editor and state operations
+    std::atomic<unsigned> recalled { 0 };
     std::atomic<unsigned> editSequence { 0 };
     static bool decodeRack (const juce::var&, evo::RackSpec&);
     static int coreIndexForHostSlot (int slot) noexcept;

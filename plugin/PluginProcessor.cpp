@@ -216,6 +216,8 @@ int EvoProcessor::applyEdits (const juce::Array<juce::var>& args)
 {
     const juce::ScopedLock lock (editLock);
     if (args.isEmpty() || ! args[0].isArray()) return -1;
+    // Check under the same lock as recall, including calls queued before the editor timer fired.
+    if (args.size() > 4 && (! number (args[4]) || (double) args[4] != stateRevision())) return -1;
     const auto& writes = *args[0].getArray();
     evo::RackSpec rack;
     const bool structural = args.size() > 1 && ! args[1].isVoid() && ! args[1].isUndefined();
@@ -375,6 +377,7 @@ void EvoProcessor::setStateInformation (const void* data, int size)
     core.publishRack (rack);
     core.endEdits();
     editSequence.fetch_add (1);
+    recalled.fetch_add (1, std::memory_order_release);
     updateMacroNames();
 }
 

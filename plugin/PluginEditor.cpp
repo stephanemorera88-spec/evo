@@ -3,9 +3,10 @@
 #include "WebAssetTable.h"
 
 EvoEditor::EvoEditor (EvoProcessor& p)
-    : AudioProcessorEditor (&p), proc (p),
+    : AudioProcessorEditor (&p), proc (p), pageRevision (p.stateRevision()),
       web (juce::WebBrowserComponent::Options{}
                .withNativeIntegrationEnabled()
+               .withNativeFunction ("getRevision", [this] (auto&, auto complete) { complete ((double) proc.stateRevision()); })
                .withNativeFunction ("applyEdits",    [this] (auto& args, auto complete) { applyEdits (args, complete); })
                .withNativeFunction ("getPatch",      [this] (auto& args, auto complete) { getPatch (args, complete); })
                .withNativeFunction ("getSession",    [this] (auto& args, auto complete) { getSession (args, complete); })
@@ -34,6 +35,13 @@ void EvoEditor::resized() { web.setBounds (getLocalBounds()); }
 
 void EvoEditor::timerCallback()
 {
+    const auto revision = proc.stateRevision();
+    if (revision != pageRevision)
+    {
+        pageRevision = revision;
+        web.refresh();
+        return;
+    }
     const auto f = proc.features();
     auto* o = new juce::DynamicObject();
     o->setProperty ("frame", (double) frame++);
@@ -75,7 +83,7 @@ void EvoEditor::timerCallback()
 // applyEdits(writes, rackOrNull, patchJson, sessionJsonOrNull) -> number of writes applied
 void EvoEditor::applyEdits (const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion complete)
 {
-    complete (proc.applyEdits (args));
+    complete (args.size() == 5 ? proc.applyEdits (args) : -1);
 }
 
 void EvoEditor::getPatch (const juce::Array<juce::var>&, juce::WebBrowserComponent::NativeFunctionCompletion complete)
@@ -101,6 +109,7 @@ void EvoEditor::getHostParams (const juce::Array<juce::var>&, juce::WebBrowserCo
 
 void EvoEditor::noteEvent (const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion complete, bool on)
 {
+    if (args.size() != 3 || (double) args[2] != proc.stateRevision()) { complete (false); return; }
     const int note = args.size() > 0 ? (int) args[0] : 60;
     const float vel = args.size() > 1 ? (float) (double) args[1] : 0.8f;
     complete (proc.queueNote (note, on ? vel : 0.f));
