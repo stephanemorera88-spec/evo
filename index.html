@@ -197,7 +197,7 @@
           <tr><td>Crown</td><td>filter cutoff</td><td>filter resonance and drive</td></tr>
           <tr><td>Core, the eye</td><td>analog warmth</td><td>analog drift</td></tr>
           <tr><td>Wings</td><td>oscillator A warp amount</td><td>unison width and detune</td></tr>
-          <tr><td>Halo, the space around it</td><td>reverb or delay mix</td><td>LFO 1 rate</td></tr>
+          <tr><td>Halo, the space around it</td><td>frequency shifter, reverb or delay mix, or filter cutoff when none is loaded</td><td>LFO 1 rate</td></tr>
         </tbody>
       </table>
     </div>
@@ -249,7 +249,7 @@ python3 -m http.server 8000
       <li><b>Formats</b>VST3 and a standalone app, on macOS. There is no AU build and no Windows build.</li>
       <li><b>Install</b>Play with the creature in your browser at the top of this page. Build the Mac app and VST3 from source. There is no signed download yet.</li>
       <li><b>Next</b>Live performance with a MIDI controller.</li>
-      <li><b>Creatures</b>Six ship with it. A creature is one JavaScript module, and the sixty line example is the one to copy.</li>
+      <li><b>Creatures</b>Six ship with it. A creature is one JavaScript module, and the 67 line example is the one to copy.</li>
       <li><b>License</b>AGPL-3.0, built on JUCE.</li>
     </ul>
   </section>
@@ -290,7 +290,7 @@ cmake --build build --target EVO_Standalone EVO_VST3 -j 8</code></pre>
     core: "Core · analog warmth and drift",
     left: "Wings · oscillator warp, width and detune",
     right: "Wings · oscillator warp, width and detune",
-    halo: "Halo · reverb mix and LFO rate",
+    halo: "Halo · shifter, reverb or delay mix, and LFO rate",
   };
 
   const stage = document.getElementById("stage");
