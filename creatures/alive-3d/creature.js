@@ -20,24 +20,66 @@ export default function createCreature(canvas) {
   let disposed = false;
 
   let ready;
-  if (realGl) {
+  let lostAt = null;
+  let restoreError = null;
+  let restoreTimer;
+
+  async function loadEngine() {
+    const { createAlive3DEngine } = await import("./engine.bundle.js");
+    if (disposed || engine || gl.isContextLost()) return;
     const glbUrl = new URL("./organism.glb", import.meta.url).href;
-    ready = import("./engine.bundle.js")
-      .then(({ createAlive3DEngine }) => {
-        if (!disposed) {
-          engine = createAlive3DEngine(gl, canvas, glbUrl);
-          return engine.ready;
-        }
-      });
+    const current = createAlive3DEngine(gl, canvas, glbUrl);
+    engine = current;
+    try {
+      await current.ready;
+    } catch (error) {
+      // Losing the context also aborts any pending model request.
+      if (engine === current) throw error;
+    }
+  }
+
+  function releaseEngine() {
+    clearTimeout(restoreTimer);
+    engine?.dispose();
+    engine = null;
+  }
+
+  function onLost(event) {
+    event.preventDefault();
+    lostAt ??= performance.now();
+    // Release render targets while they still belong to the old context.
+    releaseEngine();
+  }
+
+  function onRestored() {
+    lostAt = null;
+    ready = loadEngine();
+    // The host only watches the initial ready promise.
+    const timer = setTimeout(() => { restoreError = new Error("Creature assets timed out"); }, 15000);
+    restoreTimer = timer;
+    ready.catch(error => { restoreError = error; }).finally(() => clearTimeout(timer));
+  }
+
+  if (realGl) {
+    canvas.addEventListener("webglcontextlost", onLost);
+    canvas.addEventListener("webglcontextrestored", onRestored);
+    ready = loadEngine();
   }
 
   const advance = createMotion();
   return {
-    ready,
+    get ready() { return ready; },
     draw(signals) {
       if (disposed) return;
-      if (gl.isContextLost?.()) throw new Error("WebGL context lost");
+      if (restoreError) throw restoreError;
       const st = advance(signals);
+      if (gl.isContextLost?.()) {
+        // Allow a transient loss to recover. A permanent loss still gets
+        // the host's fallback on a fresh canvas.
+        lostAt ??= performance.now();
+        if (!realGl || performance.now() - lostAt >= 2000) throw new Error("WebGL context lost");
+        return;
+      }
       if (engine) {
         engine.render(st);
       } else if (gl && !realGl) {
@@ -48,10 +90,11 @@ export default function createCreature(canvas) {
     dispose() {
       if (disposed) return;
       disposed = true;
-      if (engine) {
-        engine.dispose();
-        engine = null;
+      if (realGl) {
+        canvas.removeEventListener("webglcontextlost", onLost);
+        canvas.removeEventListener("webglcontextrestored", onRestored);
       }
+      releaseEngine();
     },
   };
 }
