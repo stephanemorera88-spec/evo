@@ -395,6 +395,7 @@ uniform float u_crystals;
 uniform float u_spiral;
 uniform float u_spiralPh;
 uniform float u_warpLight;
+uniform float u_firstRing;
 uniform float u_spinDir;
 uniform float u_partType;
 uniform float u_mudFog;
@@ -558,12 +559,35 @@ void main() {
   vec3 jewel = glassChambers(lens, col, gem);
   jewel += vec3(0.02, 0.60, 0.57) * vortexArms * u_spiral * u_aperture;
   float lid = smoothstep(0.12 + 0.78 * u_aperture, 0.36 + 0.87 * u_aperture, abs(lens.y));
-  col = mix(col, jewel * (1.0 - 0.92 * lid), u_cool);
+  float localCool = u_cool;
+  if (u_firstRing > 0.0) {
+    float ringCool = max(u_cool, 0.78 * u_firstRing);
+    vec2 q = vRawPos.xy / 0.365;
+    if (u_partType > 0.5) q += ringCool * N.xy * (0.055 + 0.06 * u_fold.w);
+    float qr = length(q);
+    float qa = qr > 0.0001 ? atan(q.y, q.x) : 0.0;
+    float qPoly = max(abs(q.x), abs(q.y)) + 0.35 * min(abs(q.x), abs(q.y));
+    float qd = mix(qr, qPoly, u_fold.z);
+    float lobe = petalOrder(qa, max(u_fold.y, 0.25));
+    float rad = qd + 0.052 * lobe;
+    float innerZone = smoothstep(0.19, 0.28, rad) * (1.0 - smoothstep(0.51, 0.69, rad));
+    float ribs = 0.5 + 0.5 * cos(6.2831853 * (rad * 2.75 - 0.25));
+    float hue = 2.85 - 10.3 * (rad - 0.27) - 0.44 * lobe;
+    vec3 opal = 0.54 + 0.45 * cos(vec3(0.4, 2.5, 4.7) + hue);
+    float throat = exp(-square((rad - 0.30) / 0.047));
+    vec3 ringChamber = (col * 0.39 + opal * (0.22 + 1.22 * pow(ribs, 3.6))
+                      + vec3(0.10, 0.77, 0.73) * throat * 0.40
+                      + vec3(0.94, 0.50, 0.26) * pow(0.5 + 0.5 * lobe, 7.2) * (0.32 + 0.62 * ribs)) * transmission();
+    float openAmt = u_firstRing * innerZone;
+    jewel = mix(jewel, ringChamber, openAmt * 0.81);
+    localCool = max(localCool, 0.76 * openAmt);
+  }
+  col = mix(col, jewel * (1.0 - 0.92 * lid), localCool);
   // Restore contrast inside the iris as the crystal and vortex crossfade.
   col += u_warpLight * mask * (1.0 - lid) * (0.56 * col + 0.03 * coolCore);
   col *= 1.0 + 0.65 * u_filterPulse;
   col = applyMudAndAwake(col, vWorldPos, u_mudFog, u_eyeAwakeGain);
-  float opacity = u_partType > 0.5 ? mix(1.0, 0.24 + 0.40 * fres, u_cool) : 1.0;
+  float opacity = u_partType > 0.5 ? mix(1.0, 0.24 + 0.40 * fres, localCool) : 1.0;
   gl_FragColor = vec4(col, opacity);
 }
 `;
@@ -1042,6 +1066,7 @@ export function createAlive3DEngine(gl, canvas, glbUrl) {
     u_spiral: { value: 0 },
     u_spiralPh: { value: 0 },
     u_warpLight: { value: 0 },
+    u_firstRing: { value: 0 },
     u_fieldGlow: { value: 0 },
     u_spinePulse: { value: new Vector2(0, 0) },
   };
@@ -1103,6 +1128,7 @@ export function createAlive3DEngine(gl, canvas, glbUrl) {
         u_spiral: u.u_spiral,
         u_spiralPh: u.u_spiralPh,
         u_warpLight: u.u_warpLight,
+        u_firstRing: u.u_firstRing,
         u_twist: u.u_twist,
         ...glassUniforms,
         u_spinDir: { value: spinDir },
@@ -1376,6 +1402,7 @@ export function createAlive3DEngine(gl, canvas, glbUrl) {
       u.u_spiral.value = state.spiral;
       u.u_spiralPh.value = state.spiralPh;
       u.u_warpLight.value = state.warpLight * state.cool;
+      u.u_firstRing.value = state.firstRing * state.cool;
       u.u_fieldGlow.value = state.fieldGlow;
       u.u_spinePulse.value.set(state.spinePos, state.spineGlow);
 

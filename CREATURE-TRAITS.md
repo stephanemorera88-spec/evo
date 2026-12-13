@@ -136,7 +136,7 @@ See the [live 3D table](creatures/alive-3d/TRAITS.md) for the gesture responses.
 | `wobble`, `lfoPhase[0]`, `lfoRate` | Only active rack wobble lights the emerald band on the crest. |
 | Warp and formant | Fold and twist the recessed mineral chambers and part the two petal layers. |
 | Warp from 25% to 75% | The iris keeps its crystal light as the teal vortex appears. The extra light peaks at 50%. |
-| Voice count | A single eye develops a mirrored rosette and concentric colour bands. |
+| Voice count | Two notes bring out the first scalloped ring. Three and four notes open the existing mandala. |
 | Brightness and formant | Round amber and indigo cells sharpen into silver and cyan facets. |
 | Resonance | Spectral rings, colour separation at the glass edge and taller quartz. |
 | Width and spread | A horizontal lens forms around the round bezel. |
