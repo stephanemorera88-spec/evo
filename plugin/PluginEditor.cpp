@@ -30,6 +30,12 @@ EvoEditor::EvoEditor (EvoProcessor& p)
     startTimerHz (60);
 }
 
+EvoEditor::~EvoEditor()
+{
+    stopTimer();
+    proc.releasePageNotes();
+}
+
 void EvoEditor::paint (juce::Graphics& g) { g.fillAll (juce::Colours::black); }
 void EvoEditor::resized() { web.setBounds (getLocalBounds()); }
 
@@ -39,6 +45,7 @@ void EvoEditor::timerCallback()
     if (revision != pageRevision)
     {
         pageRevision = revision;
+        proc.releasePageNotes();
         web.refresh();
         return;
     }
