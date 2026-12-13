@@ -29,13 +29,19 @@ creatures were modules counted a bypassed reverb or delay in the droplets, which
 | `tempo` | `20..300` | `features.tempo` clamped to `20..300` when positive, otherwise `120` |
 | `drive` | `0..1` | `clamp01(features.drive)`, maximum active distortion slot drive from the core |
 | `cutoff` | `0..1` | `clamp01(features.cutoffNorm)`, normalized Filter 1 cutoff when Filter 1 is on, otherwise `1` |
-| `resonance` | `0..1` | `max` of `filter1.res` (when `filter1.on`) and `filter2.res` (when `filter2.on`), or `0` |
-| `warp` | `0..1` | Maximum `warp1.amount` or `warp2.amount` across `oscA`, `oscB`, `oscC` that are on and whose warp `mode` is not `off` |
-| `space` | `0..1` | `clamp01(reverbMix * 0.85 + delayMix * 0.65)` from the first `reverb` and `delay` slots that are not bypassed |
+| `resonance` | `0..1` | `clamp01(features.resonance)` when published, otherwise `max` of `filter1.res` (when `filter1.on`) and `filter2.res` (when `filter2.on`), or `0` |
+| `warp` | `0..1` | `clamp01(features.warp)` when published, otherwise maximum `warp1.amount` or `warp2.amount` across `oscA`, `oscB`, `oscC` that are on and whose warp `mode` is not `off` |
+| `warmth` | `0..1` | `clamp01(features.warmth)` when published, otherwise `clamp01(patch.analog.warmth)` |
+| `drift` | `0..1` | `clamp01(features.drift)` when published, otherwise `clamp01(patch.analog.drift)` |
+| `detune` | `0..1` | `clamp01(features.detune)`, strongest unison detune among sounding voices |
+| `rackCutoff` | `0..1` | `clamp01(features.rackCutoff)`, normalized rack low-pass cutoff, `1` when none is active |
+| `wobble` | `0..1` | `clamp01(4 * features.wobble)`, effective LFO 1 depth on rack filter cutoff |
+| `lfoRate` | `0..1` | `clamp01(log(max(0.1, rate) / 0.1) / log(240))` from `features.lfoRate` or `patch.lfo1.rate` (default `2` Hz) |
+| `space` | `0..1` | `clamp01(features.space)` when published, otherwise `clamp01(reverbMix * 0.85 + delayMix * 0.65 + bodeMix)` from the first active `reverb`, `delay` and `bode` slots |
 | `squeeze` | `0..1` | For the first `compressor` slot that is not bypassed and has `ratio > 1`, `clamp01(mix * (((ratio - 1) / 19) * 0.6 + (-threshold / 60) * 0.4 + (multiband ? 0.25 : 0)))`, otherwise `0` |
 | `edge` | `0..1` | `clamp01(features.edge)`. The core computes it as `clamp01(oscA.wtPos * 0.7 + oscA.warp1.amount * 0.5)` from the modulated values (`dsp/EvoCore.h`) |
 | `formant` | `0` or `1` | `1` when `filter1.on` and `filter1.type` is `formant`, otherwise `0` |
-| `spread` | `0..1` | `clamp01(dimMix)` of the first `hyper` slot that is not bypassed, otherwise `0` |
+| `spread` | `0..1` | `clamp01(features.spread)` when published, otherwise `clamp01(dimMix)` of the first `hyper` slot that is not bypassed, or `0` |
 | `pointerX`, `pointerY` | `0..1` or `-1` | `clock.pointerX` and `clock.pointerY` when both are numbers from 0 to 1 (across the canvas from the top left), otherwise `-1` for both |
 | `mud` | `0..1` | `features.rms > 0.01 ? clamp01((features.lowMidRatioDb + 6) / 12) : 0` |
 | `phase` | `0..1` | `(features.sub + features.bass) > 0.005 ? clamp01((0.38 - features.correlationLow) / 0.95) : 0` |
