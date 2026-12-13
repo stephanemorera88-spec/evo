@@ -251,6 +251,13 @@ const conversations = [
     ['wobble depth on macro 5', (s, r) => [['macro 5 sets how far LFO 1 moves Filter 1 cutoff', s.patch.matrix.some((x) => x.source === 'lfo1' && x.aux === 'macro5' && x.target === 'filter1.cutoff')], ['clean', clean(r)]]],
     ['macro five to resonance', (s, r) => [['a number word names the macro: macro 5 on Filter 1 resonance', !!row(s, 'macro5', 'filter1.res')], ['clean', clean(r)]]],
   ] },
+
+  { name: 'first-time bare words on the fresh patch (2026-12-13 recording)', setup: (s) => { initFreshPatch(s.patch, schema); s.init = (p) => initFreshPatch(p, schema); }, turns: [
+    ['distortion', (s, r) => [['distortion added', !!slot(s, 'distortion')], ['clean', clean(r)]]],
+    ['wobble', (s, r) => [['LFO 2 modulates oscA.wtPos (or filter1.cutoff when Filter 1 is on)', !!row(s, 'lfo2', P(s, 'filter1.on') ? 'filter1.cutoff' : 'oscA.wtPos')], ['clean', clean(r)]]],
+    ['add delay', (s, r) => [['delay added', !!slot(s, 'delay')], ['clean', clean(r)]]],
+    ['reverb', (s, r) => [['existing fresh-patch reverb raised above mix 0 without duplicating slot', slot(s, 'reverb')?.params.mix > 0 && s.patch.fx.main.filter((x) => x.type === 'reverb').length === 1], ['clean', clean(r)]]],
+  ] },
 ];
 
 // The seed pills on the page: each must parse completely and validate completely.
@@ -518,6 +525,63 @@ for (const c of conversations) {
         ? r.kind === 'ask' && r.asks.length === 1 && want.ask.test(r.asks[0]) && JSON.stringify(s.patch) === before
         : near(v, want) && clean(r) && (!echoRe || echoRe.test(r.echo));
       check(`Relative amounts: ${section}`, `"${text}" from ${start.label} gives ${want?.ask ? 'one question, nothing changed' : want}`, ok, `${r.echo}${ok ? '' : ` [got ${v}]`}`);
+    }
+  }
+
+  // 11. All 16 rack modules and common spoken forms as bare words and as "add X" on the fresh patch.
+  {
+    const RACK_SPOKEN = {
+      distortion: ['distortion', 'distort', 'dist', 'saturation', 'saturate', 'saturator', 'drive', 'overdrive', 'fuzz', 'crunch', 'grit', 'dirt', 'bitcrush', 'bitcrusher', 'crush', 'decimate', 'lofi', 'lo-fi', 'wavefold', 'wavefolder', 'hard clip', 'soft clip', 'clipper', 'tube distortion'],
+      filter: ['filter fx', 'filter effect', 'fx filter', 'filter module', 'rack filter'],
+      hyper: ['hyper', 'hyper/dimension', 'dimension', 'hyper dimension', 'widener', 'stereo widener', 'dimension expander', 'super saw', 'supersaw', 'thicken'],
+      delay: ['delay', 'echo', 'ping pong', 'pingpong', 'slapback', 'ping pong delay', 'slapback delay'],
+      reverb: ['reverb', 'verb', 'room', 'hall', 'plate', 'space', 'ambience', 'wash', 'plate reverb', 'hall reverb', 'room reverb'],
+      compressor: ['compressor', 'compression', 'compress', 'comp', 'ott', 'multiband', 'multiband compressor', 'squash', 'glue', 'limiter'],
+      eq: ['eq', 'equalizer', 'equaliser'],
+      utility: ['utility', 'mono bass', 'bass mono', 'polarity', 'invert'],
+      chorus: ['chorus', 'ensemble'],
+      phaser: ['phaser', 'phase shifter'],
+      flanger: ['flanger', 'flange', 'flanging'],
+      bode: ['bode', 'bode frequency shifter', 'bode shifter', 'frequency shifter', 'freq shifter', 'freq shift', 'shifter'],
+      convolve: ['convolve', 'convolver', 'convolution', 'convolution reverb', 'ir reverb', 'spring reverb', 'impulse', 'ir', 'cabinet', 'cab', 'cab sim'],
+      splitter_lh: ['splitter', 'splitter l/h', 'band splitter', '2 band splitter', 'two band splitter', '2-band splitter', 'low high splitter', 'low/high splitter', 'l/h splitter', '2 band split', 'low high split', 'split lows highs'],
+      splitter_lmh: ['splitter l/m/h', '3 band splitter', 'three band splitter', '3-band splitter', '3 band split', 'three band split', 'low mid high splitter', 'l/m/h splitter', 'multiband splitter', 'multiband split', 'low mid high split'],
+      splitter_ms: ['splitter m/s', 'mid side splitter', 'mid-side splitter', 'mid/side splitter', 'm/s splitter', 'ms splitter', 'ms split', 'mid side split', 'm/s split', 'mid side'],
+    };
+    const allRackTypes = Object.keys(schema.templates).filter((k) => schema.templates[k].kind !== 'matrix');
+    check('Bare & add rack modules', 'covers all 16 rack module types', allRackTypes.length === 16 && allRackTypes.every((k) => Array.isArray(RACK_SPOKEN[k]) && RACK_SPOKEN[k].length > 0), `${allRackTypes.length} types`);
+
+    for (const [type, words] of Object.entries(RACK_SPOKEN)) {
+      for (const word of words) {
+        for (const phrase of [word, `add ${word}`]) {
+          const s = createSession(schema, { tempo: 120, init: (p) => initFreshPatch(p, schema) });
+          const r = say(s, phrase);
+          const hasSlot = !!slot(s, type);
+          const audibleOrInfo = type === 'reverb'
+            ? (slot(s, 'reverb')?.params.mix > 0 || r.kind === 'ask')
+            : type === 'hyper'
+              ? ((slot(s, 'hyper')?.params.dimMix > 0 || slot(s, 'hyper')?.params.hyperMix > 0) || r.kind === 'ask')
+              : type === 'filter'
+                ? (P(s, 'filter1.on') === 0 && Math.abs((slot(s, 'filter')?.params.cutoff ?? 0) - 20 * Math.sqrt(1000)) > 1)
+                : (r.kind === 'applied' || r.kind === 'ask' || r.info.length > 0);
+          const ok = clean(r) && hasSlot && audibleOrInfo;
+          check('Bare & add rack modules', `"${phrase}" -> ${type}`, ok, r.echo);
+        }
+      }
+      // Also verify typing the canonical bare word a second time when already in the rack never misses.
+      const sRepeat = createSession(schema, { tempo: 120, init: (p) => initFreshPatch(p, schema) });
+      say(sRepeat, words[0]);
+      const rRepeat = say(sRepeat, words[0]);
+      check('Bare & add rack modules', `repeat bare "${words[0]}" when ${type} is already in rack`, clean(rRepeat) && (rRepeat.kind === 'applied' || rRepeat.kind === 'ask' || rRepeat.info.length > 0), rRepeat.echo);
+    }
+
+    for (const word of ['filter', 'low pass', 'low-pass', 'high pass', 'high-pass', 'band pass', 'band-pass']) {
+      for (const phrase of [word, `add ${word}`]) {
+        const s = createSession(schema, { tempo: 120, init: (p) => initFreshPatch(p, schema) });
+        const r = say(s, phrase);
+        const ok = clean(r) && ((P(s, 'filter1.on') === 1 && P(s, 'oscA.route') === 'filter1') || r.kind === 'ask');
+        check('Bare & add filter forms', `"${phrase}" switches Filter 1 on and feeds it (or asks)`, ok, r.echo);
+      }
     }
   }
 

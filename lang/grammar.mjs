@@ -30,7 +30,9 @@ const AMOUNT_KEY = { distortion: { key: 'drive' }, filter: { key: 'cutoff' }, hy
   chorus: { key: 'mix' }, phaser: { key: 'mix' }, flanger: { key: 'mix' }, bode: { key: 'mix' }, convolve: { key: 'mix' } };
 // Words that name a rack module and imply a setting on it.
 const IMPLIED = { bitcrush: { mode: 'downsample' }, crush: { mode: 'downsample' }, decimate: { mode: 'downsample' }, lofi: { mode: 'downsample' }, 'lo-fi': { mode: 'downsample' },
-  ott: { multiband: 1 }, multiband: { multiband: 1 }, 'ping pong': { mode: 'pingpong' }, pingpong: { mode: 'pingpong' }, wavefold: { mode: 'sin_fold' }, 'hard clip': { mode: 'hard_clip' }, 'soft clip': { mode: 'soft_clip' } };
+  ott: { multiband: 1 }, multiband: { multiband: 1 }, limiter: { ratio: 20 }, 'ping pong': { mode: 'pingpong' }, pingpong: { mode: 'pingpong' },
+  wavefold: { mode: 'sin_fold' }, 'hard clip': { mode: 'hard_clip' }, 'soft clip': { mode: 'soft_clip' }, clipper: { mode: 'soft_clip' },
+  'spring reverb': { ir: 'spring_tank' }, cabinet: { ir: 'analog_cab' }, cab: { ir: 'analog_cab' }, 'cab sim': { ir: 'analog_cab' }, 'cabinet sim': { ir: 'analog_cab' }, 'amp cab': { ir: 'analog_cab' } };
 
 // Normalisation: number words, tempo divisions, pitch idioms, compound spellings.
 const NUM = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90, hundred: 100 };
@@ -64,6 +66,7 @@ export function normalize(text) {
   t = t.replace(/\b(?:by|in) (?:a |one )?(half|third|quarter)\b(?![- ](?:notes?|steps?|tones?)\b)/gi, (m, w) => `by ${w.toLowerCase()} share`)
     .replace(/\b(?:twice|double)\b/gi, '2 times').replace(/\btriple\b/gi, '3 times').replace(/\bhalve\b/gi, '0.5 times').replace(/\bhalf (?=as |the |of )/gi, '0.5 times ');
   t = t.replace(/\bper cent\b/gi, 'percent').replace(/\bmulti[- ]band\b/gi, 'multiband').replace(/\bping[- ]pong\b/gi, 'ping pong').replace(/\bbit[- ]?crush(?:ed|er|ing)?\b/gi, 'bitcrush')
+    .replace(/\bwave[- ]?fold(?:er|ing)?\b/gi, 'wavefold')
     .replace(/\bsuper[- ]saw\b/gi, 'supersaw').replace(/\bwave[- ]table\b/gi, 'wavetable').replace(/\blo[- ]fi\b/gi, 'lofi')
     .replace(/\bmid[-/]side\b/gi, 'mid side').replace(/\b([23])-band\b/gi, '$1 band')
     .replace(/\blow[-/]high\b/gi, 'low high').replace(/\blow[-/]mid[-/]high\b/gi, 'low mid high');
@@ -100,12 +103,17 @@ export function buildLexicon(schema) {
     const k = a.toLowerCase(); if (!paramAliases.has(k)) paramAliases.set(k, []); paramAliases.get(k).push({ id: q.id, module: q.module });
   }
   const tplAliases = new Map(); // alias -> template type
-  for (const [type, tpl] of Object.entries(schema.templates)) if (tpl.kind !== 'matrix') for (const a of [...(type === 'filter' ? [] : [type]), ...(tpl.aliases ?? [])]) tplAliases.set(a.toLowerCase(), type);
-  for (const a of ['bitcrush', 'crush', 'decimate', 'lofi', 'wavefold', 'hard clip', 'soft clip']) if (!tplAliases.has(a)) tplAliases.set(a, 'distortion');
+  for (const [type, tpl] of Object.entries(schema.templates)) if (tpl.kind !== 'matrix') for (const a of [...(type === 'filter' ? [] : [type]), tpl.name, ...(tpl.aliases ?? [])]) tplAliases.set(a.toLowerCase(), type);
+  for (const a of ['bitcrush', 'crush', 'decimate', 'lofi', 'wavefold', 'hard clip', 'soft clip', 'saturator', 'clipper']) if (!tplAliases.has(a)) tplAliases.set(a, 'distortion');
   for (const [type, extras] of Object.entries({
-    bode: ['bode shifter', 'bode frequency shifter'],
-    convolve: ['convolver', 'convolution reverb'],
-    splitter_lh: ['2 band splitter', 'two band splitter', 'low high splitter', 'l/h splitter', '2 band split'],
+    filter: ['rack filter'],
+    hyper: ['stereo widener', 'dimension expander'],
+    compressor: ['comp', 'limiter'],
+    phaser: ['phase shifter'],
+    flanger: ['flanging'],
+    bode: ['bode shifter', 'bode frequency shifter', 'freq shift', 'frequency shift'],
+    convolve: ['convolver', 'convolution reverb', 'ir reverb', 'spring reverb', 'cab sim', 'cabinet sim', 'amp cab'],
+    splitter_lh: ['2 band splitter', 'two band splitter', 'low high splitter', 'l/h splitter', '2 band split', 'band splitter'],
     splitter_lmh: ['3 band splitter', 'three band splitter', '3 band split', 'low mid high splitter', 'l/m/h splitter', 'multiband splitter'],
     splitter_ms: ['mid side splitter', 'm/s splitter', 'ms splitter', 'ms split'],
   })) if (schema.templates[type]) for (const a of extras) if (!tplAliases.has(a)) tplAliases.set(a, type);
@@ -602,7 +610,8 @@ function parseCore(original, lower, ctx, lex) {
     if (['sub', 'noise', 'filter', 'osc', 'arp', 'clip'].includes(mt.kind)) { if (mt.kind === 'osc') ctx.focus.osc = mt.module; return { ops: [{ op: 'disable', target: mt.module }] }; }
   }
 
-  if (insertVerb && filterTypeAlias && mt?.module !== 'utility' && !(mt?.kind === 'fx' && mt.module === 'filter')) {
+  const bareFilterType = !insertVerb && !removeVerb && !mt && !!filterTypeAlias && new RegExp(`^(?:a |an |the )?${esc(filterTypeAlias)}$`, 'i').test(text);
+  if ((insertVerb || bareFilterType) && filterTypeAlias && mt?.module !== 'utility' && !(mt?.kind === 'fx' && mt.module === 'filter')) {
     // "add a low-pass filter": reuse a filter that is already that kind, else the first one that is off.
     const type = lex.filterTypes.get(filterTypeAlias); const fam = FAMILY(type);
     const isGeneric = ['lp_12', 'hp_12', 'bp_12'].includes(type);
@@ -642,7 +651,25 @@ function parseCore(original, lower, ctx, lex) {
     return { ops };
   }
 
-  if (mt?.kind === 'fx' && (insertVerb || (!findSlot(patch, mt.module, bus ?? undefined) && !slotOf(ctx, mt.module, bus ?? undefined)))) {
+  const prevTurnOp = ctx.turn?.ops?.at(-1);
+  const inEllipsis = !!(prevTurnOp && (prevTurnOp.op === 'nudge' || prevTurnOp.op === 'set'));
+  const isBareFx = mt?.kind === 'fx' && !insertVerb && !removeVerb && !inEllipsis
+    && !hasAny(lower, UP) && !hasAny(lower, DOWN) && !hasAny(text, SET_VERBS) && !/\b(to|by)\b/.test(lower)
+    && (() => {
+      const type = mt.module; const tpl = schema.templates[type];
+      let rest = lower;
+      const sameAliases = [...lex.tplAliases.entries()].filter(([, t]) => t === type).map(([a]) => a).sort((a, b) => b.length - a.length);
+      for (const a of sameAliases) rest = rest.replace(new RegExp(`(^|[^a-z0-9])${esc(a)}(?![a-z0-9])`, 'gi'), ' ');
+      for (const [word, implied] of Object.entries(IMPLIED)) if (Object.keys(implied).every((k) => k in tpl.params)) rest = rest.replace(new RegExp(`\\b${esc(word)}\\b`, 'gi'), ' ');
+      for (const [k, d] of Object.entries(tpl.params)) {
+        if (d.type === 'enum' && k !== 'preFilter') for (const e of d.enum) rest = rest.replace(new RegExp(`\\b${esc(String(e).replace(/_/g, ' '))}\\b|\\b${esc(String(e))}\\b`, 'gi'), ' ');
+      }
+      rest = rest.replace(/\b(?:on|into|in)\s+(?:the\s+)?(?:main(?:\s+bus)?|bus\s*[12])\b/gi, ' ');
+      rest = rest.replace(/\b(a|an|the|some|please|now|just|on|it)\b/gi, ' ');
+      return squash(rest) === '';
+    })();
+
+  if (mt?.kind === 'fx' && (insertVerb || isBareFx || (!findSlot(patch, mt.module, bus ?? undefined) && !slotOf(ctx, mt.module, bus ?? undefined)))) {
     const type = mt.module; const slot = slotOf(ctx, type, bus ?? undefined);
     const tpl = schema.templates[type]; const withv = {};
     // Mode words and switches inside the clause ("plate reverb", "tube distortion", "multiband compressor", "bitcrush").
@@ -660,16 +687,37 @@ function parseCore(original, lower, ctx, lex) {
       if (dirDown && !insertVerb) return { info: [`There is no ${tpl.name.toLowerCase()} in the rack`], ops: [] };
       return { ops: [{ op: 'insert', module: type, bus: bus ?? 'main', position: 'end', with: withv }] };
     }
-    // Already present: set what the clause names, and "add distortion" again means more of its main control.
+    // Already present: set what the clause names, and "add distortion" or bare "reverb" brings up its main control.
     const cur = (k) => getPath(patch, `${slot}`.replace(/^fx\.(\w+)\[(\d+)\]$/, 'fx.$1.$2') + `.params.${k}`);
-    const ops = Object.entries(withv).filter(([k, v]) => cur(k) !== v).map(([k, v]) => ({ op: 'set', target: `${slot}.${k}`, value: v }));
-    if (ak && !(ak.key in withv) && insertVerb) { const def = defOf(schema, `${slot}.${ak.key}`, patch, ctx); if (def) ops.push(...(stepOps(ctx, `${slot}.${ak.key}`, def, ak.invert ? -1 : 1, size, original).ops ?? [])); }
+    const ops = [];
+    if (cur('bypass') === 1) ops.push({ op: 'set', target: `${slot}.bypass`, value: 0 });
+    for (const [k, v] of Object.entries(withv)) if (cur(k) !== v) ops.push({ op: 'set', target: `${slot}.${k}`, value: v });
+    if (ak && !(ak.key in withv) && (insertVerb || (isBareFx && (ops.length === 0 || cur(ak.key) === 0)))) {
+      const def = defOf(schema, `${slot}.${ak.key}`, patch, ctx);
+      if (def) ops.push(...(stepOps(ctx, `${slot}.${ak.key}`, def, ak.invert ? -1 : 1, size, original).ops ?? []));
+    }
     if (ops.length) return { ops };
-    if (insertVerb) return { ops: [], info: [`${tpl.name} is already in the rack`] };
+    if (insertVerb || isBareFx) return { ops: [], info: [`${tpl.name} is already in the rack`] };
   }
 
-  if (insertVerb && mt && ['sub', 'noise', 'filter', 'osc', 'arp', 'clip'].includes(mt.kind) && !(mt.kind === 'arp' && amount?.unit === 'division') && !resolveParam(lower.replace(/\b(sub|noise|filter|osc|arp|arpeggiator|arpeggio|clip)\b/g, ''), mt.module, mt.kind, ctx, lex)) {
-    if (mt.kind === 'osc') ctx.focus.osc = mt.module; if (mt.kind === 'filter') ctx.focus.filter = mt.module;
+  const isBareFilterWord = mt?.kind === 'filter' && !mt.explicit && !insertVerb && !removeVerb && !inEllipsis && /^(?:a |an |the )?filter$/i.test(text);
+  if ((insertVerb || isBareFilterWord) && mt && ['sub', 'noise', 'filter', 'osc', 'arp', 'clip'].includes(mt.kind) && !(mt.kind === 'arp' && amount?.unit === 'division') && !resolveParam(lower.replace(/\b(sub|noise|filter|osc|arp|arpeggiator|arpeggio|clip)\b/g, ''), mt.module, mt.kind, ctx, lex)) {
+    if (mt.kind === 'osc') ctx.focus.osc = mt.module;
+    if (mt.kind === 'filter') {
+      ctx.focus.filter = mt.module;
+      if (!mt.explicit) {
+        if (firstOnFilter(patch) && isBareFilterWord) {
+          const f = firstOnFilter(patch);
+          return { ask: `${NICE(f)} is already on (${String(getPath(patch, `${f}.type`)).replace(/_/g, ' ')} at ${Math.round(getPath(patch, `${f}.cutoff`))} Hz). Open or close its cutoff, change its type, or turn on Filter 2?`, pending: { template: `${f.replace('filter', 'filter ')} {answer}` } };
+        }
+        const which = !getPath(patch, 'filter1.on') ? 'filter1' : (!getPath(patch, 'filter2.on') ? 'filter2' : null);
+        if (!which) return { ask: `Both filters are already on (Filter 1 is ${getPath(patch, 'filter1.type')} at ${Math.round(getPath(patch, 'filter1.cutoff'))} Hz). Replace one, or change it?` };
+        ctx.focus.filter = which; setFocus(ctx, { kind: 'param', id: `${which}.cutoff` });
+        const ops = [{ op: 'enable', target: which }];
+        for (const o of ['oscA', 'oscB', 'oscC']) if (getPath(patch, `${o}.on`) && getPath(patch, `${o}.route`) === 'direct') ops.push({ op: 'route', from: o, to: which });
+        return { ops };
+      }
+    }
     return { ops: [{ op: 'enable', target: mt.module }] };
   }
 
