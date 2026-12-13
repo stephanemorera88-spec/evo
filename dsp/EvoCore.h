@@ -455,23 +455,36 @@ struct Biquad // RBJ peaking
     inline float process (float x) noexcept { const float y = b0 * x + z1; z1 = b1 * x - a1 * y + z2; z2 = b2 * x - a2 * y; return y; }
 };
 
-struct DelayLine
+template<bool lazy>
+struct DelayStorage
 {
     std::vector<float> buf; int w = 0; int mask = 0;
-    void prepare (int maxSamples) { int n = 1; while (n < maxSamples) n <<= 1; buf.assign ((size_t) n, 0.f); mask = n - 1; w = 0; }
-    inline void push (float x) noexcept { buf[(size_t) w] = x; w = (w + 1) & mask; }
+    // The newest valid samples form a contiguous span behind w, even across wrap.
+    int valid = 0;
+    void prepare (int maxSamples) { int n = 1; while (n < maxSamples) n <<= 1; buf.assign ((size_t) n, 0.f); mask = n - 1; w = valid = 0; }
+    inline void push (float x) noexcept { buf[(size_t) w] = x; w = (w + 1) & mask; if constexpr (lazy) valid = std::min (valid + 1, mask); }
     inline float read (float delaySamples) const noexcept
     {
         const float d = std::clamp (delaySamples, 1.f, (float) mask - 2.f);
         const int di = (int) d; const float fr = d - (float) di;
         const int r0 = (w - di - 1) & mask; const int r1 = (r0 - 1) & mask;
-        return buf[(size_t) r0] + fr * (buf[(size_t) r1] - buf[(size_t) r0]);
+        if (lazy && valid <= di) return 0.f;
+        const float newer = buf[(size_t) r0];
+        const float older = ! lazy || valid > di + 1 ? buf[(size_t) r1] : 0.f;
+        return newer + fr * (older - newer);
     }
-    void clear() { std::fill (buf.begin(), buf.end(), 0.f); }
+    void clear() noexcept
+    {
+        if constexpr (lazy) valid = 0;
+        else std::fill (buf.begin(), buf.end(), 0.f);
+    }
 };
+using DelayLine = DelayStorage<true>;
+// Short reverb taps are read sixteen times per sample. Clear only on entry to reverb.
+using ReverbTap = DelayStorage<false>;
 
-struct Comb { DelayLine d; OnePole damp; float fb = 0.f; float len = 100.f; inline float process (float x) noexcept { const float y = d.read (len); d.push (x + damp.lp (y) * fb); return y; } };
-struct Allpass { DelayLine d; float len = 100.f; inline float process (float x) noexcept { const float y = d.read (len); const float v = x + 0.5f * y; d.push (v); return y - 0.5f * v; } };
+struct Comb { ReverbTap d; OnePole damp; float fb = 0.f; float len = 100.f; inline float process (float x) noexcept { const float y = d.read (len); d.push (x + damp.lp (y) * fb); return y; } };
+struct Allpass { ReverbTap d; float len = 100.f; inline float process (float x) noexcept { const float y = d.read (len); const float v = x + 0.5f * y; d.push (v); return y - 0.5f * v; } };
 
 struct Rng { uint32_t s = 0x9E3779B9u; inline float next() noexcept { s ^= s << 13; s ^= s >> 17; s ^= s << 5; return (float) (s & 0xFFFFFF) / 8388608.f - 1.f; } };
 
@@ -1167,8 +1180,11 @@ private:
             for (int c = 0; c < 2; ++c)
             {
                 dl[c].clear(); pre[c].clear(); chorus[c].clear(); ch2[c].clear(); flg[c].clear(); bodeDelay[c].clear();
-                for (auto& cb : comb[c]) { cb.d.clear(); cb.damp.z = 0.f; }
-                for (auto& a : ap[c]) a.d.clear();
+                if (type == (int) FX::Type::reverb)
+                {
+                    for (auto& cb : comb[c]) { cb.d.clear(); cb.damp.z = 0.f; }
+                    for (auto& a : ap[c]) a.d.clear();
+                }
                 fxFlt[c].reset(); dist[c].reset(); xo1[c].reset(); xo2[c].reset();
                 lp[c].z = hp[c].z = fbLp[c].z = split[c].z = hc[c].z = lc[c].z = bodeBlur[c].z = 0.f;
                 eq1[c] = Biquad(); eq2[c] = Biquad();
@@ -1983,7 +1999,8 @@ private:
             st.chorus[0].push (l); st.chorus[1].push (r);
             st.chorusPhase += rate / sr; if (st.chorusPhase >= 1.f) st.chorusPhase -= 1.f;
             float cl = 0.f, cr = 0.f;
-            for (int k = 0; k < (int) voicesN; ++k)
+            // Keep writing history and advancing phase at zero mix. The taps have no state.
+            for (int k = 0; hmix > 0.f && k < (int) voicesN; ++k)
             {
                 const float ph = st.chorusPhase + (float) k / voicesN;
                 const float d = 0.006f * sr + depth * (0.5f + 0.5f * std::sin (kTwoPi * ph));
