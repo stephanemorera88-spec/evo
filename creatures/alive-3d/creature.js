@@ -3,6 +3,11 @@ import { screenZoneAt } from "../../web/zones.mjs";
 
 const TWO_PI = Math.PI * 2;
 
+function hotFraction(heat) {
+  const t = clamp01((heat - 0.15) / 0.8);
+  return t * t * (3 - 2 * t);
+}
+
 function isRealWebGL2(gl) {
   return typeof WebGL2RenderingContext !== "undefined" && gl instanceof WebGL2RenderingContext;
 }
@@ -57,11 +62,11 @@ export function createMotion() {
   let initialized = false;
   const st = {
     aperture: 1, resonance: 0, warmth: 0, drift: 0, detune: 0,
-    wobble: 0, rate: 0, phase: 0, twist: 0,
+    wobble: 0, filterPulse: 0, rate: 0, phase: 0, twist: 0,
     awake: 0,
     sleepBreath: 0,
     chrome: 0.14,
-    heat: 0,
+    heat: 0, cool: 1,
     skin: 0,
     whiteHot: 0,
     foldDepth: 0,
@@ -94,6 +99,7 @@ export function createMotion() {
     spineGlow: 0,
   };
 
+  let cutoffCentre = 1;
   let heldPeak = 0;
   let curlAge = 1;
   let curlStrength = 0;
@@ -103,6 +109,7 @@ export function createMotion() {
   return function advance(signals) {
     const time = Math.max(0, finite(signals.time, 0));
     const dt = clamp(finite(signals.dt, 0), 0, 0.1);
+    if (initialized && dt === 0) return st;
     const step = dt * 60;
 
     const awake = clamp01(finite(signals.awake, 0));
@@ -147,20 +154,29 @@ export function createMotion() {
 
     const response = initialized ? easeRate(0.14, step) : 1;
     const follow = (key, value) => { st[key] += (clamp01(finite(value, 0)) - st[key]) * response; };
-    follow("aperture", cutoff);
+    // Both routes publish the effective cutoff. The rack depth and lead
+    // index alone cannot identify a Filter 1 sweep or its polarity.
+    const cutoffDelta = cutoff - st.aperture;
+    st.aperture = cutoff;
+    cutoffCentre += (cutoff - cutoffCentre) * (initialized ? easeRate(0.035, step) : 1);
+    st.filterPulse = awake * clamp(4 * (cutoff - cutoffCentre), -1, 1);
     follow("resonance", resonance);
     follow("warmth", signals.warmth);
     follow("drift", signals.drift);
     follow("detune", signals.detune);
-    follow("wobble", signals.wobble);
+    st.wobble = clamp01(finite(signals.wobble, 0));
     follow("rate", signals.lfoRate);
     st.phase = clamp01(finite(lfoPhase[0], 0));
 
     const chromeTarget = clamp01(0.14 + squeeze * 0.65 + Math.max(0, edge - 0.18) * 0.65 + formant * 0.65);
     const heatTarget = drive ** 0.75;
+    // Blend targets before easing so automating drive cannot snap the geometry.
+    const hot = hotFraction(heatTarget);
+    const blend = (cool, molten) => cool * (1 - hot) + molten * hot;
     const chordTarget = clamp01((notes - 1) * 0.25) * awake;
-    const foldDepthTarget = awake * clamp01(0.14 + 0.72 * warp + 0.46 * formant
+    const hotFolds = clamp01(0.14 + 0.72 * warp + 0.46 * formant
       + 0.22 * Math.max(0, edge - 0.32) + 0.25 * chordTarget + 0.12 * clamp01(level * 3.5));
+    const foldDepthTarget = awake * blend(clamp01(1.35 * warp + 0.78 * formant), hotFolds);
     follow("facets", awake * (1.75 * brightness + 0.68 * formant));
     follow("roundness", awake * (b0 + b1) * 5.0);
     st.bend = awake * (0.65 * st.drift + 0.35 * st.detune);
@@ -178,11 +194,14 @@ export function createMotion() {
     const crystalsTarget = crysSound * awake + crysDormant * (1 - awake);
 
     const breathTarget = clamp01(env0 * level * 3.5);
-    const wingSpanTarget = clamp01(width * 0.75 + spread * 0.5);
-    const dropletsTarget = space;
+    const wingSpanTarget = clamp01(width * 0.75 + spread * blend(1.25, 0.5));
+    const dropletsTarget = blend(clamp01(space / 0.30), space);
 
     const lfoAbs = lfoLead >= 0 ? clamp01(Math.abs(finite(lfo[lfoLead], 0))) : 0;
-    const spiralTarget = clamp01(warp * 0.90 + heatTarget * 0.78 + lfoAbs * 0.25) * awake;
+    const spiralTarget = awake * blend(
+      clamp01(1.35 * warp + 0.55 * formant),
+      clamp01(warp * 0.90 + heatTarget * 0.78 + lfoAbs * 0.25)
+    );
     const veinGlowTarget = clamp01(0.18 + (level * 2.2 + viscSound * 0.52 + drive * 0.75) * awake);
 
     const camTargetX = pointerInside ? (px * 2 - 1) * 0.34 : 0;
@@ -222,7 +241,7 @@ export function createMotion() {
       st.spinePos = lfoLead >= 0 ? clamp01(finite(lfoPhase[lfoLead], 0)) : 0;
       st.spineGlow = lfoLead >= 0 ? lfoAbs * awake : 0;
       heldPeak = peak;
-    } else if (dt > 0) {
+    } else {
       const e08 = easeRate(0.08, step);
       const e10 = easeRate(0.10, step);
       const e12 = easeRate(0.12, step);
@@ -248,6 +267,8 @@ export function createMotion() {
       st.breath += (breathTarget - st.breath) * easeRate(breathRate, step);
 
       const eyeTarget = clamp01(0.54 + (0.22 * cutoff + 0.24 * st.breath + 0.14 * st.heartbeat) * awake);
+      // Pass the cutoff change through now. Keep breath and heartbeat eased.
+      st.eyeOpen = clamp01(st.eyeOpen + 0.22 * cutoffDelta * awake);
       st.eyeOpen += (eyeTarget - st.eyeOpen) * e12;
 
       const whiteHotTarget = clamp01((st.heat - 0.65) / 0.35) * clamp01(level * 2.6 + st.heartbeat * 0.45) * awake;
@@ -309,14 +330,17 @@ export function createMotion() {
       st.flinch = flinchPos;
 
       const stiff = 1 - 0.55 * st.strain;
-      st.flowPh = (st.flowPh + dt * (0.55 + 2.7 * st.viscosity) * (1 + 0.18 * st.breath) * stiff) % (TWO_PI * 1000);
-      st.twist = (st.twist + dt * (1.2 + 4.4 * st.spiral) * st.spiral * 0.5) % TWO_PI;
-      st.spiralPh = (st.spiralPh + dt * (1.2 + 4.4 * st.spiral)) % (TWO_PI * 5);
-      st.beadPh = (st.beadPh + dt * (0.28 + 0.90 * st.droplets) * (0.35 + 0.65 * awake)) % (TWO_PI * 1000);
+      const activity = 1 - awake * (1 - clamp01(level * blend(24, 48)));
+      const spiralActivity = activity * blend(st.spiral, 1);
+      st.flowPh = (st.flowPh + dt * activity * (0.55 + 2.7 * st.viscosity) * (1 + 0.18 * st.breath) * stiff) % (TWO_PI * 1000);
+      st.twist = (st.twist + dt * activity * (1.2 + 4.4 * st.spiral) * st.spiral * 0.5) % TWO_PI;
+      st.spiralPh = (st.spiralPh + dt * spiralActivity * (1.2 + 4.4 * st.spiral)) % (TWO_PI * 5);
+      st.beadPh = (st.beadPh + dt * blend(st.droplets, activity) * (0.28 + 0.90 * st.droplets) * (0.35 + 0.65 * awake)) % (TWO_PI * 1000);
       st.idlePh = (st.idlePh + dt * 0.50 * (1 - 0.65 * st.strain)) % (TWO_PI * 20);
       st.tremblePh = (st.tremblePh + dt * 22.0) % (TWO_PI * 10);
     }
 
+    st.cool = 1 - hotFraction(st.heat);
     st.fieldGlow = 0.16 * st.droplets * awake;
     return st;
   };

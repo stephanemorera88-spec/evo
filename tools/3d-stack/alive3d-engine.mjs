@@ -77,63 +77,34 @@ void main() {
 const FIELD_FRAG = `
 uniform float u_fieldGlow;
 uniform float u_heat;
-uniform float u_flowPh;
 uniform float u_awakeGain;
-
 varying vec2 vUv;
-varying vec3 vWorldPos;
 
 void main() {
-  if (u_fieldGlow <= 0.01) discard;
+  vec2 q = (vUv - 0.5) * vec2(2.5, 2.3);
+  float fade = 1.0 - smoothstep(0.24, 0.94, length(q));
+  vec3 mist = mix(vec3(0.075, 0.26, 0.62), vec3(0.72, 0.25, 0.11), u_heat);
+  gl_FragColor = vec4(mist * u_fieldGlow * fade * u_awakeGain, 1.0);
+}
+`;
 
-  // Radial halo vignette so outer canvas borders and corners stay 100% pure #000000 black!
-  vec2 normUv = (vUv - 0.5) * 2.0;
-  float radialDist = length(normUv * vec2(1.02, 1.06));
-  float edgeFade = 1.0 - smoothstep(0.54, 0.90, radialDist);
-  if (edgeFade <= 0.002) discard;
+const GLASS_GLSL = `
+uniform float u_cool;
+uniform float u_aperture;
+uniform float u_resonance;
 
-  // Mask out behind the central body so the fractal field frames the space around EVO
-  vec2 centered = normUv * vec2(1.65, 0.98);
-  float bodyHole = smoothstep(0.56, 1.14, length(centered * vec2(0.74, 1.08)));
-
-  // Delicate frost-white branching fractal fern & spiral tendrils + glowing buds
-  vec2 z = centered * 0.72;
-  vec2 c = vec2(-0.745 + 0.010 * sin(u_flowPh * 0.35), 0.186 + 0.008 * cos(u_flowPh * 0.28));
-  float minStem = 10.0;
-  float minSpiral = 10.0;
-  float minBud = 10.0;
-  float escaped = 0.0;
-
-  for (int i = 0; i < 16; i++) {
-    z = vec2(z.x * z.x - z.y * z.y, 2.0 * z.x * z.y) + c;
-    float r2 = dot(z, z);
-    minStem = min(minStem, min(abs(z.x + 0.24 * z.y), abs(z.y - 0.28 * z.x)));
-    minSpiral = min(minSpiral, abs(length(z) - 0.72));
-    minBud = min(minBud, length(z - vec2(0.40, -0.19)));
-    if (r2 > 20.0) {
-      escaped = float(i) / 16.0;
-      break;
-    }
-  }
-
-  // Only keep crisp thin escaped filaments (zero bright cloudy interior blobs!)
-  float escapedMask = smoothstep(0.12, 0.65, escaped);
-  float fern = exp(-minStem * 22.0) * escapedMask;
-  float curls = exp(-minSpiral * 26.0) * escapedMask;
-  float buds = exp(-minBud * 34.0) * escapedMask;
-
-  vec3 frostCol = mix(vec3(0.70, 0.84, 1.00), vec3(0.92, 0.92, 0.96), u_heat);
-  vec3 budCol = mix(vec3(0.36, 0.94, 1.20), vec3(1.95, 0.68, 0.16), 0.42 + 0.58 * u_heat);
-
-  vec3 col = (frostCol * (fern * 1.45 + curls * 0.95) + budCol * buds * 2.45)
-           * u_fieldGlow * bodyHole * edgeFade * u_awakeGain;
-  gl_FragColor = vec4(col, 1.0);
+vec3 transmission() {
+  // Absorb shorter wavelengths first as the filter closes.
+  return mix(vec3(0.18, 0.09, 0.055), vec3(1.0), u_aperture);
 }
 `;
 
 // Object-space orbit traps. Repeated reflection and magnification create
 // families of related chambers at successively smaller scales.
 const FOLDS_GLSL = `
+${GLASS_GLSL}
+uniform float u_twist;
+uniform float u_filterPulse;
 uniform vec4 u_fold; // depth, polyphony, angularity, wet mix
 uniform float u_flowPh;
 
@@ -147,6 +118,7 @@ vec3 foldedMineral(vec2 p, float relief) {
   mat2 rot = mat2(cos(turn), sin(turn), -sin(turn), cos(turn));
   float radius = length(p);
   float curl = radius * (0.24 + 1.65 * depth) + 0.14 * tide + relief * (0.18 + 0.35 * wet);
+  curl += u_cool * depth * (0.85 * log(radius + 0.11) - 0.65 * sin(u_twist));
   vec2 q = mat2(cos(curl), sin(curl), -sin(curl), cos(curl)) * p;
   vec2 center = vec2(0.59 - 0.09 * chord, 0.39 + 0.07 * tide);
   float lace = 0.0;
@@ -173,8 +145,54 @@ vec3 foldedMineral(vec2 p, float relief) {
   mineral = mix(mineral, vec3(1.12,0.48,0.09), u_warmth);
   mineral = mix(mineral, vec3(0.89,0.025,0.008), u_heat);
   vec3 glint = mix(vec3(0.23,0.75,0.96), vec3(1.18,0.46,0.085), max(u_warmth,u_heat));
+  mineral = mix(mineral, mix(vec3(0.008, 0.62, 0.48), vec3(0.04, 0.12, 0.61),
+                0.5 + 0.5 * sin(body * 2.6 + radius * 8.0)), u_cool * depth);
+  glint = mix(glint, vec3(1.45, 0.78, 0.28), u_cool * depth);
   return mineral * (0.035 + 0.37 * body + echo * (0.12 + 0.45 * chord))
        + glint * (0.92 * lace + 0.21 * wet * echo);
+}
+
+// Adjacent integer harmonics meet without a seam at the polar cut.
+float petalOrder(float angle, float chord) {
+  float order = 2.0 + 4.0 * chord;
+  float a = floor(order) * 2.0 * angle;
+  return mix(cos(a), cos(a + 2.0 * angle), smoothstep(0.0, 1.0, fract(order)));
+}
+
+vec3 glassChambers(vec2 p, vec3 base, vec3 mineral) {
+  float r = length(p);
+  float a = r > 0.0001 ? atan(p.y, p.x) : 0.0;
+  float depth = u_fold.x, chord = u_fold.y, facets = u_fold.z, wet = u_fold.w;
+  float polygon = max(abs(p.x), abs(p.y)) + 0.35 * min(abs(p.x), abs(p.y));
+  float d = mix(r, polygon, facets);
+  float cut = cos(6.0 * a + 2.0 * d);
+  float relief = 0.5 + 0.5 * cos(18.0 * d + 1.8 * cut);
+  vec3 tint = mix(vec3(0.83, 0.44, 0.24), vec3(0.44, 0.90, 1.2), facets);
+  vec3 col = base * tint + vec3(0.018, 0.017, 0.067) * (0.5 + relief);
+  // Faceted cleavage planes catch light at sharply changing angles.
+  float prism = abs(fract(3.2 * d + 0.18 * cut) - 0.5);
+  col += facets * mix(vec3(0.025, 0.18, 0.32), vec3(0.53, 0.92, 1.12),
+                      exp(-19.0 * prism)) * (0.25 + 0.75 * relief);
+
+  float arm = 3.0 * a - 6.0 * log(r + 0.11) - u_twist;
+  float curl = 0.5 + 0.5 * cos(arm);
+  col = mix(col, mineral * (0.75 + curl) + vec3(0.018, 0.36, 0.34) * curl * curl
+                 + vec3(0.94, 0.54, 0.12) * pow(curl, 16.0), depth * 0.91);
+
+  float lobe = petalOrder(a, chord);
+  float radius = d + 0.10 * chord * lobe;
+  float band = 6.2831853 * (radius * (2.4 + 2.8 * chord) - 0.25);
+  float ribs = 0.5 + 0.5 * cos(band);
+  vec3 opal = 0.54 + 0.45 * cos(vec3(0.4, 2.5, 4.7) + 9.0 * radius + lobe);
+  col = mix(col, col * 0.40 + opal * (0.23 + 1.34 * pow(ribs, 4.0))
+            + vec3(0.94, 0.50, 0.26) * pow(0.5 + 0.5 * lobe, 9.0), chord);
+
+  float echo = 0.5 + 0.5 * cos(31.0 * d - 4.5 * wet + 0.85 * cut);
+  col += wet * vec3(0.055, 0.31, 0.94) * (0.16 + 0.85 * pow(echo, 6.0));
+  float ridge = 0.5 + 0.5 * cos(35.0 * r);
+  vec3 spectrum = 0.55 + 0.45 * cos(vec3(0.0, 2.1, 4.2) + 14.0 * r);
+  col += u_resonance * spectrum * (0.09 + 1.55 * pow(ridge, 12.0));
+  return col * transmission();
 }
 `;
 
@@ -280,6 +298,7 @@ void main() {
 
   vec2 p = vec2(vLocalPos.x * 0.90, vLocalPos.y * 1.05);
   vec2 center = vec2(0.0, 0.04);
+  p -= (p - center) * (0.18 * u_filterPulse);
   float veins = treeVeinNetwork(p, center);
   float rMin = length(p - center);
   float lfoSurge = exp(-square((rMin - u_spinePulse.x * 1.15) / 0.18)) * u_spinePulse.y;
@@ -306,8 +325,10 @@ void main() {
   // between the ridges and let the old vein network show through.
   vec2 chamber = (p - center) * vec2(0.93, 1.35) + V.xy * vLocalPos.z * 0.35;
   vec3 mineral = foldedMineral(chamber, vLocalPos.z);
-  col = mix(col, mineral + col * 0.11, 0.96 * smoothstep(0.0, 0.76, u_fold.x));
+  vec3 molten = mix(col, mineral + col * 0.11, 0.96 * smoothstep(0.0, 0.76, u_fold.x));
+  col = mix(molten, glassChambers(chamber, col, mineral), u_cool);
   col *= 0.72 + 0.28 * ndotv;
+  col *= 1.0 + 0.65 * u_filterPulse;
   col = applyMudAndAwake(col, vWorldPos, u_mudFog, u_awakeGain);
   gl_FragColor = vec4(col, 1.0);
 }
@@ -316,6 +337,8 @@ void main() {
 // 2. Convex 3D Crystal Cabochon Eye / Sacred-Geometry Lotus Mandala / Counter-Rotating Magma Vortex Core
 // u_partType: 0.0 = Convex Cabochon Dome, 1.0 = Faceted Lotus Petals, 2.0 = Pupil Gem, 3.0 = Starburst Rays
 const FLOWER_VERT = `
+${GLASS_GLSL}
+uniform vec4 u_fold;
 uniform float u_spiral;
 uniform float u_twist;
 uniform float u_spinDir;
@@ -341,18 +364,20 @@ void main() {
   if (u_partType > 0.5 && u_partType < 1.5) {
     float lotusBloom = 0.84 + 0.20 * u_crystals + 0.14 * max(0.0, u_eyeOpen - 0.54);
     float vortexRetract = 1.0 - 0.92 * smoothstep(0.18, 0.72, u_heat * u_spiral);
-    p.xy *= lotusBloom * vortexRetract;
+    float part = u_cool * clamp(0.56 * u_spiral + 0.36 * u_fold.y + 0.16 * u_aperture, 0.0, 1.0);
+    p.xy *= lotusBloom * vortexRetract * (1.0 + 0.16 * part);
+    p.z -= 0.075 * part;
     p.z -= 0.08 * smoothstep(0.18, 0.72, u_heat * u_spiral);
 
     if (r > 0.001) {
-      float ang = u_spiral * (3.8 * r * u_spinDir) + u_twist * u_spinDir;
+      float ang = (u_spiral * 3.8 * r + u_twist + 2.0 * r * part) * u_spinDir;
       float ca = cos(ang);
       float sa = sin(ang);
       p.xy = vec2(p.x * ca - p.y * sa, p.x * sa + p.y * ca);
     }
   }
 
-  float openScale = 0.72 + 0.32 * u_eyeOpen;
+  float openScale = mix(0.72 + 0.32 * u_eyeOpen, 1.0, u_cool);
   p.xy *= openScale;
 
   vLocalPos = p;
@@ -364,9 +389,7 @@ void main() {
 `;
 
 const FLOWER_FRAG = `
-uniform float u_twist;
 uniform float u_warmth;
-uniform float u_resonance;
 uniform float u_heat;
 uniform float u_whiteHot;
 uniform float u_heartbeat;
@@ -502,7 +525,10 @@ void main() {
   // Chords subdivide the iris into concentric, scalloped chambers.
   float radial = r + 0.045 * u_fold.y * sin(6.0 * ang + u_twist);
   float bands = 0.5 + 0.5 * cos(6.2831853 * radial * (2.0 + 4.0 * u_fold.y));
-  vec3 gem = foldedMineral(vRawPos.xy / 0.365, vRawPos.z * 4.0);
+  // The facets displace the mineral image beneath the translucent petals.
+  vec2 lens = vRawPos.xy / 0.365;
+  if (u_partType > 0.5) lens += u_cool * N.xy * (0.055 + 0.06 * u_fold.w);
+  vec3 gem = foldedMineral(lens, vRawPos.z * 4.0);
   gem += filigreeCol * pow(bands, 5.0) * u_fold.y * 0.34;
   float mask = smoothstep(0.16, 0.31, r) * (1.0 - smoothstep(0.82, 1.0, r));
   col = mix(col, gem + 0.09 * col, mask * smoothstep(0.0, 0.72, u_fold.x));
@@ -531,8 +557,14 @@ void main() {
   col += mix(vec3(0.82, 0.96, 1.38), vec3(2.2, 1.4, 0.65), max(bassWarm, u_heat))
        * (spec1 * 1.45 + spec2 * 0.42);
 
+  vec3 jewel = glassChambers(lens, col, gem);
+  jewel += vec3(0.02, 0.60, 0.57) * vortexArms * u_spiral * u_aperture;
+  float lid = smoothstep(0.12 + 0.78 * u_aperture, 0.36 + 0.87 * u_aperture, abs(lens.y));
+  col = mix(col, jewel * (1.0 - 0.92 * lid), u_cool);
+  col *= 1.0 + 0.65 * u_filterPulse;
   col = applyMudAndAwake(col, vWorldPos, u_mudFog, u_eyeAwakeGain);
-  gl_FragColor = vec4(col, 1.0);
+  float opacity = u_partType > 0.5 ? mix(1.0, 0.24 + 0.40 * fres, u_cool) : 1.0;
+  gl_FragColor = vec4(col, opacity);
 }
 `;
 
@@ -662,6 +694,7 @@ void main() {
 
 // 4. Refractive folded shell, iris collar, liquid tips and glass beads
 const SHELL_VERT = `
+${GLASS_GLSL}
 uniform float u_flowPh;
 uniform float u_viscosity;
 uniform float u_breath;
@@ -683,7 +716,8 @@ void main() {
   vec3 shapeNormal = normal;
   if (u_waveAmp > 0.85) {
     float socketMask = exp(-dot(pos.xy * vec2(0.85, 1.35), pos.xy * vec2(0.85, 1.35)) * 1.6) * smoothstep(-0.05, 0.25, pos.z);
-    pos.y += tanh(12.0 * pos.y) * (u_eyeOpen - 0.54) * 0.24 * socketMask;
+    float lid = (u_eyeOpen - 0.54) * 0.24 - u_cool * 0.27 * (1.0 - u_aperture);
+    pos.y += tanh(12.0 * pos.y) * lid * socketMask;
     // Broad S-curve and rolling shoulders. Include the shear derivative
     // in the normals so the glass highlights follow the changing contour.
     float x = pos.x;
@@ -726,6 +760,8 @@ void main() {
 `;
 
 const SHELL_FRAG = `
+uniform float u_wingSpan;
+${GLASS_GLSL}
 uniform sampler2D u_interiorTex;
 uniform vec2 u_resolution;
 uniform float u_chrome;
@@ -816,7 +852,8 @@ void main() {
   vec2 refrBase = vViewNormal.xy * (u_isArc > 0.5 ? 0.082 : (0.064 + 0.026 * u_viscosity));
   // Pull the optical focus inward when fine folds form below the glass.
   refrBase *= 1.0 - 0.54 * u_fold.x + 0.16 * u_fold.w;
-  float dispSpread = 0.06 + 0.08 * u_crystals + 0.16 * u_phaseSlouch;
+  refrBase *= 1.0 + u_cool * (0.52 * u_fold.w - 0.20);
+  float dispSpread = 0.06 + 0.08 * u_crystals + 0.16 * u_phaseSlouch + 0.24 * u_cool * u_resonance;
 
   float rCh = texture2D(u_interiorTex, clamp(screenUv - refrBase * (1.0 + dispSpread), 0.002, 0.998)).r;
   float gCh = texture2D(u_interiorTex, clamp(screenUv - refrBase, 0.002, 0.998)).g;
@@ -876,6 +913,21 @@ void main() {
   vec3 col = mix(clearLiquidCol, chromeCol, smoothstep(0.0, 1.0, effChrome));
   // Keep the polished edge while revealing the mineral colors under the face.
   col = mix(col, refracted + 0.15 * directSpec, u_fold.x * (1.0 - fresnel) * 0.32);
+
+  if (u_cool > 0.0) {
+    float window = (1.0 - smoothstep(0.02, 0.48, fresnel)) * (1.0 - u_isArc);
+    vec3 silver = mix(col, chromeCol, 0.48 * fresnel);
+    vec3 clear = refracted + studioRefl * 0.13 + directSpec * 0.78;
+    vec3 glass = mix(silver, clear, 0.68 * window);
+    glass += u_fold.z * vec3(0.12, 0.38, 0.47) * (0.12 + fresnel);
+    glass += u_resonance * vec3(0.75, 0.16, 0.40) * fresnel;
+    glass += u_isArc * u_fold.w * vec3(0.10, 0.59, 0.92) * (0.35 + fresnel);
+    float caustic = exp(-square(7.0 * (vWorldPos.y + 0.08 * N.y)));
+    glass += u_wingSpan * vec3(0.32, 0.87, 1.07) * (0.08 + 0.64 * caustic + 0.46 * fresnel);
+    glass *= mix(transmission(), vec3(1.0), 0.70 * fresnel);
+    glass += (1.0 - u_aperture) * (0.18 * studioRefl + 0.26 * directSpec);
+    col = mix(col, glass, u_cool);
+  }
 
   // Travelling diagonal LFO light wave
   float spineCoord = dot(vWorldPos, normalize(vec3(0.76, 0.54, 0.12)));
@@ -967,6 +1019,10 @@ export function createAlive3DEngine(gl, canvas, glbUrl) {
     u_warmth: { value: 0 },
     u_resonance: { value: 0 },
     u_twist: { value: 0 },
+    u_wingSpan: { value: 0 },
+    u_cool: { value: 1 },
+    u_aperture: { value: 1 },
+    u_filterPulse: { value: 0 },
     u_crown: { value: new Vector2() },
     u_chrome: { value: 0.14 },
     u_heat: { value: 0 },
@@ -993,13 +1049,18 @@ export function createAlive3DEngine(gl, canvas, glbUrl) {
     u_spinePulse: { value: new Vector2(0, 0) },
   };
 
-  // Surrounding 3D frost-fractal space plane behind the creature
+  const glassUniforms = {
+    u_cool: u.u_cool,
+    u_aperture: u.u_aperture,
+    u_resonance: u.u_resonance,
+  };
+
+  // The haze fades out inside the plane.
   const fieldGeo = new PlaneGeometry(5.6, 3.3);
   const fieldMat = new ShaderMaterial({
     uniforms: {
       u_fieldGlow: u.u_fieldGlow,
       u_heat: u.u_heat,
-      u_flowPh: u.u_flowPh,
       u_awakeGain: u.u_awakeGain,
     },
     vertexShader: FIELD_VERT,
@@ -1012,6 +1073,8 @@ export function createAlive3DEngine(gl, canvas, glbUrl) {
 
   const cavernMat = new ShaderMaterial({
     uniforms: {
+      ...glassUniforms,
+      u_twist: u.u_twist,
       u_warmth: u.u_warmth,
       u_chrome: u.u_chrome,
       u_veinGlow: u.u_veinGlow,
@@ -1021,6 +1084,7 @@ export function createAlive3DEngine(gl, canvas, glbUrl) {
       u_viscosity: u.u_viscosity,
       u_crystals: u.u_crystals,
       u_fold: u.u_fold,
+      u_filterPulse: u.u_filterPulse,
       u_flowPh: u.u_flowPh,
       u_spinePulse: u.u_spinePulse,
       u_mudFog: u.u_mudFog,
@@ -1036,12 +1100,13 @@ export function createAlive3DEngine(gl, canvas, glbUrl) {
     new ShaderMaterial({
       uniforms: {
         u_fold: u.u_fold,
+        u_filterPulse: u.u_filterPulse,
         u_flowPh: u.u_flowPh,
         u_warmth: u.u_warmth,
         u_spiral: u.u_spiral,
         u_spiralPh: u.u_spiralPh,
         u_twist: u.u_twist,
-        u_resonance: u.u_resonance,
+        ...glassUniforms,
         u_spinDir: { value: spinDir },
         u_eyeOpen: u.u_eyeOpen,
         u_heat: u.u_heat,
@@ -1056,12 +1121,13 @@ export function createAlive3DEngine(gl, canvas, glbUrl) {
       fragmentShader: FLOWER_FRAG,
       side: DoubleSide,
       blending: partType === 3 ? AdditiveBlending : NormalBlending,
-      depthWrite: partType !== 3,
-      transparent: partType === 3,
+      depthWrite: partType !== 3 && partType !== 1,
+      transparent: partType === 3 || partType === 1,
     });
 
   const domeMat = makeFlowerMat(1.0, 0.0);
-  const petalMat = makeFlowerMat(1.0, 1.0);
+  const outerMat = makeFlowerMat(1.0, 1.0);
+  const innerMat = makeFlowerMat(-1.0, 1.0);
   const pupilMat = makeFlowerMat(1.0, 2.0);
   const starburstMat = makeFlowerMat(1.0, 3.0);
 
@@ -1087,6 +1153,7 @@ export function createAlive3DEngine(gl, canvas, glbUrl) {
       uniforms: {
         u_interiorTex: u.u_interiorTex,
         u_resolution: u.u_resolution,
+        ...glassUniforms,
         u_chrome: u.u_chrome,
         u_heat: u.u_heat,
         u_whiteHot: u.u_whiteHot,
@@ -1102,6 +1169,7 @@ export function createAlive3DEngine(gl, canvas, glbUrl) {
         u_flowPh: u.u_flowPh,
         u_breath: u.u_breath,
         u_eyeOpen: u.u_eyeOpen,
+        u_wingSpan: u.u_wingSpan,
         u_waveAmp: { value: waveAmp },
         u_spinePulse: u.u_spinePulse,
         u_isArc: { value: isArc ? 1.0 : 0.0 },
@@ -1121,7 +1189,8 @@ export function createAlive3DEngine(gl, canvas, glbUrl) {
     fieldMat,
     cavernMat,
     domeMat,
-    petalMat,
+    outerMat,
+    innerMat,
     pupilMat,
     starburstMat,
     crystalBankMat,
@@ -1211,11 +1280,11 @@ export function createAlive3DEngine(gl, canvas, glbUrl) {
             mesh.material = domeMat;
             mesh.position.set(0, 0, 0);
           } else if (name.endsWith("_Outer")) {
-            mesh.material = petalMat;
+            mesh.material = outerMat;
             mesh.position.set(0, 0, 0.032);
             parts.irisOuter = mesh;
           } else if (name.endsWith("_Inner")) {
-            mesh.material = petalMat;
+            mesh.material = innerMat;
             mesh.position.set(0, 0, 0.056);
             parts.irisInner = mesh;
           } else if (name.endsWith("_Pupil")) {
@@ -1288,7 +1357,12 @@ export function createAlive3DEngine(gl, canvas, glbUrl) {
       u.u_warmth.value = state.warmth;
       u.u_resonance.value = state.resonance;
       u.u_twist.value = state.twist;
-      u.u_crown.value.set(state.phase, state.rate * state.awake);
+      const cool = state.cool;
+      u.u_wingSpan.value = state.wingSpan;
+      u.u_cool.value = cool;
+      u.u_aperture.value = state.aperture;
+      u.u_filterPulse.value = state.filterPulse;
+      u.u_crown.value.set(state.phase, state.rate * state.awake * state.wobble);
       u.u_chrome.value = state.chrome;
       u.u_heat.value = state.heat;
       u.u_whiteHot.value = state.whiteHot;
@@ -1330,13 +1404,13 @@ export function createAlive3DEngine(gl, canvas, glbUrl) {
       const bodySwell = 1.0 + 0.065 * state.breath + 0.026 * state.sleepBreath;
       const flinchSqY = Math.max(0.75, Math.min(1.25, 1.0 - 0.08 * state.flinch));
       const flinchSqXZ = 1.0 / Math.sqrt(flinchSqY);
-      const stretchX = 0.96 * (1.0 + 0.16 * state.wingSpan - 0.14 * state.roundness);
-      const stretchY = 1 + 0.14 * state.roundness - 0.11 * state.wingSpan;
+      const stretchX = 0.96 * (1.0 + (0.16 + 0.13 * cool) * state.wingSpan - 0.14 * state.roundness);
+      const stretchY = 1 + 0.14 * state.roundness - (0.11 + 0.18 * cool) * state.wingSpan;
       const stretchZ = 1.0 + 0.18 * state.roundness;
 
       organismGroup.scale.set(
         bodySwell * stretchX * flinchSqXZ,
-        bodySwell * stretchY * flinchSqY * (1 - 0.16 * state.wobble * Math.sin(state.phase * Math.PI * 2)),
+        bodySwell * stretchY * flinchSqY,
         bodySwell * stretchZ * flinchSqXZ
       );
 
@@ -1361,11 +1435,16 @@ export function createAlive3DEngine(gl, canvas, glbUrl) {
       const gazeX = state.camRotY * 0.28;
 
       parts.iris.position.x = drift;
-      parts.iris.scale.setScalar(flowerScale * eyeVisScale);
+      const radius = flowerScale * (eyeVisScale + cool * (0.64 + 0.36 * state.aperture - eyeVisScale));
+      parts.iris.scale.set(
+        radius * (1 + cool * (1 / stretchX - 1)),
+        radius * (1 + cool * (1 / stretchY - 1)),
+        radius
+      );
       parts.iris.rotation.set(gazeX, gazeY, 0);
 
       const spin = state.flowPh * 0.16 + 0.32 * state.detune * Math.sin(state.flowPh);
-      const expansion = 1 + 0.3 * state.resonance;
+      const expansion = (1 + 0.3 * state.resonance) * (1 + 0.16 * state.filterPulse);
       parts.irisOuter?.scale.setScalar(expansion);
       if (parts.irisOuter) parts.irisOuter.rotation.z = spin;
       if (parts.irisInner) parts.irisInner.rotation.z = -spin * 1.35 + 0.26;
@@ -1377,17 +1456,18 @@ export function createAlive3DEngine(gl, canvas, glbUrl) {
         parts.starburst.rotation.z = -spin * 0.5;
       }
 
-      // Low quartz crest
+      // Resonance lifts the quartz out of the cool shell.
+      const crest = cool * state.resonance;
       for (let i = 0; i < parts.crystals.length; i++) {
         const c = parts.crystals[i];
-        const push = 0.035 * state.crystals;
+        const push = 0.035 * state.crystals + 0.06 * crest;
         const shiver = state.strain > 0.38 ? 0.012 * state.strain * Math.sin(state.tremblePh * 1.7 + i * 2.3) : 0;
         c.mesh.position.set(
           c.basePos.x + c.growthDir.x * push + shiver,
           c.basePos.y + c.growthDir.y * push,
           c.basePos.z + c.growthDir.z * push
         );
-        c.mesh.scale.set(0.86, 0.48 + 0.14 * state.crystals, 0.86);
+        c.mesh.scale.set(0.86, 0.48 + 0.14 * state.crystals + 0.38 * crest, 0.86);
       }
 
       for (const arc of parts.arcs) {
@@ -1395,9 +1475,12 @@ export function createAlive3DEngine(gl, canvas, glbUrl) {
         if (arc.visible) arc.scale.setScalar(0.24 * state.curl);
       }
 
-      const orbitSpan = (0.58 + 0.26 * state.droplets) * (0.84 + 0.16 * state.awake);
+      const orbitSpan = (0.58 + (0.26 + 0.28 * cool) * state.droplets) * (0.84 + 0.16 * state.awake);
+      const visibility = 1 - cool + cool * state.droplets;
       for (let i = 0; i < parts.beads.length; i++) {
         const b = parts.beads[i];
+        b.mesh.visible = visibility > 0.01;
+        if (!b.mesh.visible) continue;
         const ang = state.beadPh * (i % 2 === 0 ? 1 : -0.82) + i * 2.39996;
         const ca = Math.cos(ang * 0.35);
         const sa = Math.sin(ang * 0.35);
@@ -1406,7 +1489,7 @@ export function createAlive3DEngine(gl, canvas, glbUrl) {
         const bob = 0.045 * Math.sin(state.beadPh * 1.4 + i * 1.7);
         b.mesh.position.set(bx * orbitSpan, (b.basePos.y + bob) * orbitSpan, bz * orbitSpan);
         const pulseScale = 0.48 + 0.26 * state.droplets + 0.10 * state.heartbeat;
-        b.mesh.scale.copy(b.baseScale).multiplyScalar(pulseScale);
+        b.mesh.scale.copy(b.baseScale).multiplyScalar(visibility * (pulseScale + 0.60 * cool * state.droplets));
       }
 
       // 8. Optical Mipmap Bloom
