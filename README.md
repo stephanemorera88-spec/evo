@@ -2,7 +2,7 @@
 
 **Your synth comes to life.** The creature is the instrument.
 
-Created by [Stephane Morera](https://stephanemorera.com), built with Claude Code, Gemini and Codex. Free and open source.
+Created by [Stephane Morera](https://stephanemorera.com), built openly with Claude Code, Gemini and Codex. Carbon (Gemini 4 Carbon) designed the creature and diagnosed what held it back, Astra (GPT 6.3, Codex) built the wobble lock, low drive morphing and the stage fixes, and Neon (Gemini 4 Neon) verified and ported the release. Free and open source.
 
 EVO is a synthesizer plugin for macOS, built as a VST3 and a standalone app, whose interface is an animated creature. You shape the sound by typing plain sentences such as "brighter" or "put the wobble rate on macro 3", and the creature moves with what the plugin measures in the audio.
 
