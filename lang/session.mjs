@@ -12,6 +12,7 @@ import { parse } from './grammar.mjs';
 import { validateAndResolve, defaultPatch, getPath } from './validate.mjs';
 
 const MAX_HISTORY = 50;
+const pendingModels = new WeakMap();
 
 export function createSession(schema, opts = {}) {
   const init = opts.init ?? (() => {});
@@ -55,6 +56,8 @@ export function redo(s) {
 export function say(s, text) {
   const t = String(text ?? '').trim();
   if (!t) return blank();
+  pendingModels.get(s)?.abort();
+  pendingModels.delete(s);
   const focusBefore = JSON.parse(JSON.stringify(s.focus));
   let g = parse(t, s);
   // An answer to the last question: "a square" after "to what?", "the LFO" after "1/16 for what?".
@@ -107,11 +110,27 @@ export async function sayAsync(s, text, opts = {}) {
   if (typeof opts.onThinking === 'function') {
     opts.onThinking((kept ? kept + ' · ' : '') + `Asking the model about "${r.unparsed.join('", "')}"...`);
   }
-  const m = await model(r.unparsed.join('; '), {
-    schema: s.schema, patch: s.patch, focus: s.focus,
-    maxStage: s.maxStage, allowUnbuilt: s.allowUnbuilt,
-    features: opts.features ?? null,
-  });
+  const request = new AbortController();
+  pendingModels.set(s, request);
+  const timeoutMs = opts.timeoutMs ?? 8000;
+  const deadline = performance.now() + timeoutMs;
+  const timer = setTimeout(() => request.abort(), timeoutMs);
+  let m;
+  try {
+    const cancelled = new Promise(resolve => request.signal.addEventListener('abort', () => resolve(null), { once: true }));
+    m = await Promise.race([cancelled, model(r.unparsed.join('; '), {
+      schema: s.schema, patch: s.patch, focus: s.focus,
+      maxStage: s.maxStage, allowUnbuilt: s.allowUnbuilt,
+      features: opts.features ?? null, signal: request.signal,
+    })]);
+  } catch (error) {
+    m = { error: error?.message ?? String(error) };
+  } finally {
+    clearTimeout(timer);
+  }
+  if (pendingModels.get(s) !== request) return { ...blank(), discarded: true };
+  pendingModels.delete(s);
+  if (request.signal.aborted || performance.now() >= deadline) m = { error: 'Request timed out' };
   if (m?.error) return { ...r, echo: (kept ? kept + ' · ' : '') + 'Model: ' + m.error };
   if (m?.ask) return { ...r, kind: r.accepted.length ? 'applied' : 'ask', asks: [...r.asks, m.ask], echo: (kept ? kept + ' · ' : '') + m.ask };
   const r2 = applyOps(s, m?.ops ?? [], { say: m?.say ?? null });
