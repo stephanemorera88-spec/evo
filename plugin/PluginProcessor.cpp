@@ -201,6 +201,13 @@ bool validValue (const juce::var& v, const Info& info)
     return value >= info.min && value <= info.max && (info.type == 0 || std::floor (value) == value);
 }
 
+template<class Info>
+float restoredValue (const juce::var& v, const Info& info)
+{
+    const float value = std::clamp ((float) (double) v, info.min, info.max);
+    return info.type == 0 ? value : std::round (value);
+}
+
 bool validTarget (const juce::var& index, const evo::RackSpec& rack)
 {
     if (! indexIn (index, evo::kNumParams + evo::kNumSlotParamIds)) return false;
@@ -257,7 +264,7 @@ int EvoProcessor::applyEdits (const juce::Array<juce::var>& args)
     return writes.size();
 }
 
-bool EvoProcessor::decodeRack (const juce::var& rack, evo::RackSpec& spec)
+bool EvoProcessor::decodeRack (const juce::var& rack, evo::RackSpec& spec, bool restoring)
 {
     if (! rack.isObject() || ! rack["slots"].isArray() || ! rack["rows"].isArray()) return false;
     if (auto* slots = rack.getProperty ("slots", juce::var()).getArray())
@@ -278,8 +285,11 @@ bool EvoProcessor::decodeRack (const juce::var& rack, evo::RackSpec& spec)
             if (! p || p->size() < type.numParams || p->size() > evo::FX::kMaxSlotParams) return false;
             for (int i = 0; i < p->size(); ++i)
             {
-                if (i < type.numParams ? ! validValue ((*p)[i], type.params[i]) : ! number ((*p)[i])) return false;
-                slot.p[i] = (float) (double) (*p)[i];
+                const auto& value = (*p)[i];
+                if (! number (value)) return false;
+                if (i < type.numParams && ! restoring && ! validValue (value, type.params[i])) return false;
+                slot.p[i] = restoring && i < type.numParams ? restoredValue (value, type.params[i])
+                                                            : (float) (double) value;
             }
             ++spec.slotCount;
         }
@@ -349,32 +359,36 @@ void EvoProcessor::getStateInformation (juce::MemoryBlock& dest)
 
 void EvoProcessor::setStateInformation (const void* data, int size)
 {
-    const juce::String text = juce::String::fromUTF8 ((const char*) data, size);
-    const auto v = juce::JSON::parse (text);
+    if (data == nullptr || size <= 0) return;
+    const auto v = juce::JSON::parse (juce::String::fromUTF8 ((const char*) data, size));
     if (! v.isObject()) return;
-    const juce::ScopedLock lock (editLock);
+    // Unversioned and v1 projects share the v2 positional layout. Never guess a newer layout.
+    const auto version = v.getProperty ("version", 1);
+    if (! indexIn (version, 3) || (int) version < 1) return;
+
     evo::RackSpec rack;
-    if (v.hasProperty ("params"))
-    {
-        if (! v["params"].isArray()) return;
-        for (const auto& value : *v["params"].getArray())
-            if (! number (value)) return;
-    }
-    if (v.hasProperty ("rack") && ! decodeRack (v["rack"], rack)) return;
+    const bool hasRack = decodeRack (v["rack"], rack, true);
+    const auto* params = v["params"].getArray();
+    const int count = params ? std::min (params->size(), evo::kNumParams) : 0;
+    bool hasParams = false;
+    for (int i = 0; i < count; ++i) hasParams |= number ((*params)[i]);
+    if (! hasRack && ! hasParams && ! v["patch"].isString() && ! v["session"].isString()) return;
+
+    const juce::ScopedLock lock (editLock);
     editSequence.fetch_add (1);
     core.beginEdits();
-    patchJson = v.getProperty ("patch", "").toString();
-    sessionJson = v.getProperty ("session", "").toString();
-    if (auto* params = v.getProperty ("params", juce::var()).getArray())
+    if (v["patch"].isString()) patchJson = v["patch"].toString();
+    if (v["session"].isString()) sessionJson = v["session"].toString();
+    else if (v["patch"].isString()) sessionJson.clear();
+    for (int i = 0; i < count; ++i)
     {
-        for (int i = 0; i < params->size() && i < evo::kNumParams; ++i)
-        {
-            const float val = (float) (double) (*params)[i];
-            core.setParamTarget (i, val, 0.f);
-            notifyHostParam (i, val, false);
-        }
+        const auto& value = (*params)[i];
+        if (! number (value)) continue;
+        const float val = restoredValue (value, evo::kParams[i]);
+        core.setParamTarget (i, val, 0.f);
+        notifyHostParam (i, val, false);
     }
-    core.publishRack (rack);
+    if (hasRack) core.publishRack (rack);
     core.endEdits();
     editSequence.fetch_add (1);
     recalled.fetch_add (1, std::memory_order_release);

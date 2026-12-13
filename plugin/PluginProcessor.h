@@ -91,7 +91,7 @@ private:
     mutable juce::CriticalSection editLock; // only editor and state operations
     std::atomic<unsigned> recalled { 0 };
     std::atomic<unsigned> editSequence { 0 };
-    static bool decodeRack (const juce::var&, evo::RackSpec&);
+    static bool decodeRack (const juce::var&, evo::RackSpec&, bool restoring = false);
     static int coreIndexForHostSlot (int slot) noexcept;
     static int hostSlotForCoreIndex (int coreIndex) noexcept;
     void notifyHostParam (int coreIndex, float value, bool gesture);
