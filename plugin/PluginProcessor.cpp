@@ -66,6 +66,13 @@ void EvoProcessor::notifyHostParam (int coreIndex, float value, bool gesture)
     }
 }
 
+bool EvoProcessor::isBusesLayoutSupported (const BusesLayout& layout) const
+{
+    if (! layout.inputBuses.isEmpty() || layout.outputBuses.size() != 1) return false;
+    const auto& output = layout.getMainOutputChannelSet();
+    return output == juce::AudioChannelSet::mono() || output == juce::AudioChannelSet::stereo();
+}
+
 void EvoProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     owners.fill (0);
@@ -153,7 +160,7 @@ void EvoProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
     juce::ScopedNoDenormals noDenormals;
     buffer.clear();
     const int n = buffer.getNumSamples();
-    if (n <= 0) return;
+    if (n <= 0 || buffer.getNumChannels() == 0) return;
 
     syncHostParamsToCore();
     {

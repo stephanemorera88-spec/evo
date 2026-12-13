@@ -46,6 +46,7 @@ public:
     ~EvoProcessor() override = default;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
+    bool isBusesLayoutSupported (const BusesLayout&) const override;
     void releaseResources() override {}
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
 
