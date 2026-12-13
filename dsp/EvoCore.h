@@ -1063,8 +1063,9 @@ private:
             const size_t k = (size_t) i;
             mixL[k] = busL[0][k] * gMain + busL[1][k] * gBus1 + busL[2][k] * gBus2 + directBusL[k] * gDirect;
             mixR[k] = busR[0][k] * gMain + busR[1][k] * gBus1 + busR[2][k] * gBus2 + directBusR[k] * gDirect;
-            outL[i] = mixL[k] * master;
-            outR[i] = mixR[k] * master;
+            const float left = mixL[k] * master, right = mixR[k] * master;
+            outL[i] = std::isfinite (left) ? left : 0.f;
+            outR[i] = std::isfinite (right) ? right : 0.f;
         }
         measure (outL, outR, n, activeCount);
     }

@@ -64,6 +64,9 @@ public:
     template<class Frame>
     bool sample (double l, double r, Frame& f) noexcept
     {
+        // Keep a bad sample out of the recursive filters as well as the current window.
+        if (! std::isfinite (l)) l = 0;
+        if (! std::isfinite (r)) r = 0;
         ++samples;
         ++e.count;
         e.sum += (l*l + r*r) * 0.5;
