@@ -884,3 +884,10 @@ test('blur releases Hold C2 and the next click turns it on', () => {
   assert.equal(ctl.toggleHoldLatch(), true);
   assert.equal(env.calls.notesOn.length, 2);
 });
+
+test('a session saved with example still selects it on restore', async () => {
+  const savedSession = JSON.stringify({ ...JSON.parse(exportSession(createSession(schema))), creature: 'example' });
+  const ctl = makeController(createFakeHost({ savedSession }));
+  assert.equal((await ctl.restore()).creature, 'example');
+  assert.equal(ctl.selectedCreature, 'example');
+});
