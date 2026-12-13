@@ -34,6 +34,7 @@ One eye, one shell. The named meshes come from `organism.glb`. Touch sculpting u
 | `veinGlow`, `u_veinGlow` | `C(0.18 + awake * (2.2 level + 0.52 M + 0.75 drive))`, rise 0.18, fall 0.07. | Branching veins in the cavity. |
 | `crystals`, `u_crystals` | Ease `sleep(C(2.6 brightness + 0.25 edge), 0.32 + 0.06 sin(1.1 time))` at 0.14. | Quartz height gains 0.14, outward push gains 0.035. Also lights violet reflections and petal edges. |
 | `resonance`, `u_resonance` | Resonance at 0.14. | Spectral rings and up to 30% outer petal expansion. G times resonance adds up to 0.38 to quartz height, 0.06 to push and 0.24 to dispersion. |
+| `warpLight`, `u_warpLight` | Ease `awake * smoothstep(0, 1, C(1 - 4 * abs(warp - 0.5)))` at 0.14. Multiply by cool for the uniform. | The crystal facets and teal folds catch more light inside the iris. The pupil and bezel keep their current brightness. |
 | `chord`, `u_fold.y` | Target Q is `awake * C((notes - 1) / 4)`, eased at 0.14. | Crossfades even symmetry orders from 4 to 12 with scalloped rings. |
 | `relief`, `foldDepth`, `u_fold.x` | H is `C(0.14 + 0.72 warp + 0.46 formant + 0.22 max(0, edge - 0.32) + 0.25 Q + 0.12 C(3.5 level))`. Ease `awake * H` and `awake * B(C(1.35 warp + 0.78 formant), H)` at 0.10. | Reveal blends relief toward foldDepth. Up to five nested layers in the iris and cavity. The shell tucks and rolls. |
 | `facets`, `u_fold.z` | Ease `C(awake * (1.75 brightness + 0.68 formant))` at 0.14. | Round cells turn angular and take on ice blue reflections. |
