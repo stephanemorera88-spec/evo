@@ -135,7 +135,7 @@ See the [live 3D table](creatures/alive-3d/TRAITS.md) for the gesture responses.
 | Wobble rate | The interior follows every measured cutoff cycle, including Filter 1 driven by LFO 2 and the rack filter driven by LFO 1. |
 | `wobble`, `lfoPhase[0]`, `lfoRate` | Only active rack wobble lights the emerald band on the crest. |
 | Warp and formant | Fold and twist the recessed mineral chambers and part the two petal layers. |
-| Warp from 25% to 75% | The iris keeps its crystal light as the teal vortex appears. The extra light peaks at 50%. |
+| Warp from 25% to 75% | The petals turn translucent early so the dome spiral shows through while the outer facets hold their violet crystal light, peaking at 50%. |
 | Voice count | Two notes bring out the first scalloped ring. Three and four notes open the existing mandala. |
 | Brightness and formant | Round amber and indigo cells sharpen into silver and cyan facets. |
 | Resonance | Spectral rings, colour separation at the glass edge and taller quartz. |

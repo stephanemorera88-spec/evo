@@ -582,12 +582,25 @@ void main() {
     jewel = mix(jewel, ringChamber, openAmt * 0.81);
     localCool = max(localCool, 0.76 * openAmt);
   }
+  float petalCool = localCool;
+  if (u_warpLight > 0.0) {
+    if (u_partType < 0.5) {
+      localCool = max(localCool, 0.82 * u_warpLight);
+      float armLift = pow(clamp(vortexArms, 0.0, 1.2), 1.35);
+      jewel += u_warpLight * mask * ((vec3(0.02, 0.46, 0.45) + gem * 0.52) * armLift * u_aperture
+                                   + coolCore * 0.24 * (1.0 - smoothstep(0.0, 0.72, vortexArms)));
+    } else {
+      petalCool = max(petalCool, 0.76 * u_warpLight);
+      float outerFacet = mask * smoothstep(0.22, 0.68, r);
+      vec3 crystalHold = coolCore * (0.68 + 0.74 * fres);
+      jewel = mix(jewel, crystalHold * transmission(), u_warpLight * outerFacet * 0.76);
+      col = mix(col, crystalHold + col * 0.36, u_warpLight * outerFacet * 0.66 * (1.0 - lid));
+    }
+  }
   col = mix(col, jewel * (1.0 - 0.92 * lid), localCool);
-  // Restore contrast inside the iris as the crystal and vortex crossfade.
-  col += u_warpLight * mask * (1.0 - lid) * (0.56 * col + 0.03 * coolCore);
   col *= 1.0 + 0.65 * u_filterPulse;
   col = applyMudAndAwake(col, vWorldPos, u_mudFog, u_eyeAwakeGain);
-  float opacity = u_partType > 0.5 ? mix(1.0, 0.24 + 0.40 * fres, localCool) : 1.0;
+  float opacity = u_partType > 0.5 ? mix(1.0, 0.24 + 0.40 * fres, petalCool) : 1.0;
   gl_FragColor = vec4(col, opacity);
 }
 `;
