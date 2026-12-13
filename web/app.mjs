@@ -4,7 +4,7 @@
 import * as Juce from './juce.js';
 import { createGeminiAdapter } from '../lang/tier2-gemini.mjs';
 import CREATURES from '../creatures/list.mjs';
-import { createCreatureHost } from './creature-host.mjs';
+import { createCreatureHost, capRenderSize } from './creature-host.mjs';
 import { createPageController } from './page-controller.mjs';
 import { mountAnalogConsole } from './analog-console.js';
 
@@ -120,8 +120,9 @@ async function boot() {
       return;
     }
     const dpr = Math.min(window.devicePixelRatio || 1, 2.0);
-    cv.width = Math.max(1, Math.floor(window.innerWidth * dpr));
-    cv.height = Math.max(1, Math.floor(window.innerHeight * dpr));
+    const { width, height } = capRenderSize(window.innerWidth * dpr, window.innerHeight * dpr);
+    cv.width = width;
+    cv.height = height;
   }
 
   new MutationObserver(() => sizeCanvas(canvas)).observe(document.body, { attributes: true, attributeFilter: ['class'] });
