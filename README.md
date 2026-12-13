@@ -77,7 +77,15 @@ python3 -m http.server 8000
 
 Open http://localhost:8000/creatures/lab.html, pick a creature and a track, and press Play. Moving the pointer over the canvas wakes the creature.
 
-## Build and run
+## Download or build
+
+### Download the universal Mac build
+
+Get the universal macOS 13 build (`EVO.app` and `EVO.vst3` for Apple silicon and Intel Macs) from [GitHub Releases](https://github.com/stephanemorera88-spec/evo/releases). Copy `EVO.vst3` to `~/Library/Audio/Plug-Ins/VST3/` if you want to load it in a DAW.
+
+macOS will warn on first open because this build is not notarized with Apple. Dismiss the warning, open System Settings, go to Privacy & Security, and click Open Anyway.
+
+### Build from source
 
 EVO builds on macOS with CMake, Ninja and clang. JUCE is not in this repository, so clone it first.
 

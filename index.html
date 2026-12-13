@@ -151,7 +151,7 @@
     <p class="sub">EVO is an open source VST3 synth and standalone app for macOS. You shape the sound by typing a sentence or by dragging the creature, and it is running live in your browser. Move your pointer over it, or drag a finger sideways across it.</p>
     <p class="by">Created by <a href="https://stephanemorera.com">Stephane Morera</a>, built with Claude Code, Gemini and Codex. Free and open source.</p>
     <div class="row">
-      <a class="btn" href="https://github.com/stephanemorera88-spec/evo">Get the code</a>
+      <a class="btn" href="#download">Download for Mac</a>
       <a class="btn ghost" href="#demo">Hear it played</a>
     </div>
     <div class="tracks" id="tracks" role="group" aria-label="Recorded sounds for the creature to react to">
@@ -247,22 +247,32 @@ python3 -m http.server 8000
     <ul class="facts">
       <li><b>Built today</b>269 of 327 parameters, all 16 rack modules and all 34 modulation sources. The plugin says "not built yet" for the rest.</li>
       <li><b>Formats</b>VST3 and a standalone app, on macOS. There is no AU build and no Windows build.</li>
-      <li><b>Install</b>Play with the creature in your browser at the top of this page. Build the Mac app and VST3 from source. There is no signed download yet.</li>
+      <li><b>Install</b>Download the universal Mac build below, or build the standalone app and VST3 from source.</li>
       <li><b>Next</b>Live performance with a MIDI controller.</li>
       <li><b>Creatures</b>Six ship with it. A creature is one JavaScript module, and the 67 line example is the one to copy.</li>
       <li><b>License</b>AGPL-3.0, built on JUCE.</li>
     </ul>
   </section>
 
-  <section>
-    <h2>Build it</h2>
-    <p>You need macOS, CMake, Ninja and clang.</p>
+  <section class="two" id="download">
+    <div>
+      <h2>Download for Mac</h2>
+      <p>Grab the universal macOS 13 build from <a href="https://github.com/stephanemorera88-spec/evo/releases">GitHub Releases</a>. It ships with <code>EVO.app</code> and <code>EVO.vst3</code> for Apple silicon and Intel Macs.</p>
+      <p class="dim">macOS will warn on first open because this build is not notarized with Apple. Dismiss the warning, open System Settings, go to Privacy &amp; Security, and click Open Anyway.</p>
+      <div class="row">
+        <a class="btn" href="https://github.com/stephanemorera88-spec/evo/releases">Download universal build</a>
+      </div>
+    </div>
+    <div>
+      <h2>Or build from source</h2>
+      <p>You need macOS, CMake, Ninja and clang.</p>
 <pre><code>git clone https://github.com/stephanemorera88-spec/evo.git
 cd evo
 git clone --depth 1 --branch 9.0.5 https://github.com/juce-framework/JUCE.git vendor/JUCE
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build --target EVO_Standalone EVO_VST3 -j 8</code></pre>
-    <p class="dim">The full notes, the trait tables and the creature contract are in the <a href="https://github.com/stephanemorera88-spec/evo#readme">README</a>.</p>
+      <p class="dim">The full notes, the trait tables and the creature contract are in the <a href="https://github.com/stephanemorera88-spec/evo#readme">README</a>.</p>
+    </div>
   </section>
 
 </main>
