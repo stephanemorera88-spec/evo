@@ -612,8 +612,8 @@ export function mountAnalogConsole(controller, opts = {}) {
 
     const valArc = document.createElementNS(ns, 'path');
     valArc.setAttribute('fill', 'none');
-    valArc.setAttribute('stroke', hero ? 'rgba(94, 139, 255, 0.72)' : 'transparent');
-    valArc.setAttribute('stroke-width', hero ? '1.8' : '0');
+    valArc.setAttribute('stroke', hero ? 'rgba(94, 139, 255, 0.36)' : 'transparent');
+    valArc.setAttribute('stroke-width', hero ? '0.8' : '0');
     valArc.setAttribute('stroke-linecap', 'round');
     modSvg.appendChild(valArc);
 
@@ -778,8 +778,8 @@ export function mountAnalogConsole(controller, opts = {}) {
       }
       if (segBox) {
         setSevenSeg(segBox, formatKnobSeg(def, v, n, kOpts.id, hero), {
-          h: hero ? 10.5 : 8.2,
-          slots: hero ? 4 : 2,
+          h: hero ? 10.5 : 8.6,
+          slots: hero ? 4 : 3,
         });
       }
       if (isModTarget) {
@@ -1725,7 +1725,7 @@ export function mountAnalogConsole(controller, opts = {}) {
   portholeBezel.id = 'acPortholeBezel';
   portholeBezel.setAttribute('aria-hidden', 'true');
   portholeBezel.appendChild(el('div', 'porthole-ring-layer'));
-  portholeBezel.appendChild(el('span', 'porthole-plaque-txt top', 'CROWN'));
+  portholeBezel.appendChild(el('span', 'porthole-plaque-txt top', 'CROWN \u2197'));
   portholeBezel.appendChild(el('span', 'porthole-plaque-txt bot', '\u2199 CORE'));
   document.body.appendChild(portholeBezel);
 
@@ -2188,13 +2188,13 @@ export function mountAnalogConsole(controller, opts = {}) {
       deck.appendChild(pitchBar);
 
       const kRow = el('div', 'k-row');
-      kRow.appendChild(createKnob({ id: m + '.wtPos', label: 'WAVE', size: 19 }));
-      kRow.appendChild(createKnob({ id: m + '.unison.count', label: 'UNI', size: 19 }));
-      kRow.appendChild(createKnob({ id: m + '.unison.detune', label: 'DET', size: 19 }));
-      kRow.appendChild(createKnob({ id: m + '.unison.blend', label: 'MIX', size: 19 }));
-      kRow.appendChild(createKnob({ id: m + '.unison.width', label: 'WDT', size: 19 }));
-      kRow.appendChild(createKnob({ id: m + '.pan', label: 'PAN', size: 19 }));
-      kRow.appendChild(createKnob({ id: m + '.level', label: 'LVL', size: 19 }));
+      kRow.appendChild(createKnob({ id: m + '.wtPos', label: 'WAVE', size: 22 }));
+      kRow.appendChild(createKnob({ id: m + '.unison.count', label: 'UNI', size: 22 }));
+      kRow.appendChild(createKnob({ id: m + '.unison.detune', label: 'DET', size: 22 }));
+      kRow.appendChild(createKnob({ id: m + '.unison.blend', label: 'MIX', size: 22 }));
+      kRow.appendChild(createKnob({ id: m + '.unison.width', label: 'WDT', size: 22 }));
+      kRow.appendChild(createKnob({ id: m + '.pan', label: 'PAN', size: 22 }));
+      kRow.appendChild(createKnob({ id: m + '.level', label: 'LVL', size: 22 }));
       deck.appendChild(kRow);
 
       const warpGrid = el('div', 'v-warp-grid');
@@ -2252,18 +2252,18 @@ export function mountAnalogConsole(controller, opts = {}) {
     cBd.appendChild(cTopRow);
 
     const cKnobs = el('div', 'k-row');
-    cKnobs.appendChild(createKnob({ id: 'sub.level', label: 'SUB LVL', size: 20 }));
-    cKnobs.appendChild(createKnob({ id: 'noise.pitch', label: 'NS PITCH', size: 20 }));
-    cKnobs.appendChild(createKnob({ id: 'noise.level', label: 'NS LVL', size: 20 }));
-    cKnobs.appendChild(createKnob({ id: 'analog.drift', label: 'DRIFT', size: 20 }));
-    cKnobs.appendChild(createKnob({ id: 'analog.warmth', label: 'WARMTH', size: 20 }));
-    cKnobs.appendChild(createKnob({ id: 'analog.envCurve', label: 'RC ENV', size: 20 }));
+    cKnobs.appendChild(createKnob({ id: 'sub.level', label: 'SUB LVL', size: 23 }));
+    cKnobs.appendChild(createKnob({ id: 'noise.pitch', label: 'NS PITCH', size: 23 }));
+    cKnobs.appendChild(createKnob({ id: 'noise.level', label: 'NS LVL', size: 23 }));
+    cKnobs.appendChild(createKnob({ id: 'analog.drift', label: 'DRIFT', size: 23 }));
+    cKnobs.appendChild(createKnob({ id: 'analog.warmth', label: 'WARMTH', size: 23 }));
+    cKnobs.appendChild(createKnob({ id: 'analog.envCurve', label: 'RC ENV', size: 23 }));
     cBd.appendChild(cKnobs);
     plateCore.appendChild(cBd);
     leftCol.appendChild(plateCore);
     triGrid.appendChild(leftCol);
 
-    // === CENTER SPECIMEN PORTHOLE (+15% Scaled) + WHISPER + 8 MACRO PATCHBUS ===
+    // === CENTER SPECIMEN PORTHOLE + WHISPER + 8 MACRO PATCHBUS ===
     const plateCenter = el('section', 'steel-plate center-plate');
     plateCenter.id = 'plateCenter';
     addCornerScrews(plateCenter);
@@ -2311,7 +2311,7 @@ export function mountAnalogConsole(controller, opts = {}) {
     macTitle.style.fontSize = '7.4px';
     macHdr.appendChild(macTitle);
     macHdr.appendChild(el('span', 'q-groove'));
-    const hostSub = el('span', 'engraved-sub', 'HOST 1\u20138');
+    const hostSub = el('span', 'zone-pill sm', 'HOST 1\u20138');
     hostSub.style.fontSize = '6.6px';
     macHdr.appendChild(hostSub);
     macroMilled.appendChild(macHdr);
@@ -2319,7 +2319,7 @@ export function mountAnalogConsole(controller, opts = {}) {
     const macroTraits = ['CROWN', 'CROWN', 'CORE', 'HALO', 'CROWN', 'WINGS', 'HALO', 'WINGS'];
     const macGrid = el('div', 'ac-macro-grid');
     for (let i = 1; i <= 8; i++) {
-      const mk = createKnob({ id: 'macro' + i + '.value', label: 'M' + i, trait: macroTraits[i - 1], size: 18 });
+      const mk = createKnob({ id: 'macro' + i + '.value', label: 'M' + i, trait: macroTraits[i - 1], size: 21 });
       const mkLbl = mk.querySelector('.ac-knob-label');
       if (mkLbl) {
         mkLbl.style.cursor = 'grab';
@@ -2437,16 +2437,16 @@ export function mountAnalogConsole(controller, opts = {}) {
       kDeck.style.cssText = 'display:' + (n === activeFilter ? 'grid' : 'none') + ';grid-template-columns:76px minmax(0,1fr);gap:4px;align-items:center;';
       const heroWrap = el('div');
       heroWrap.style.cssText = 'display:flex;justify-content:center;';
-      heroWrap.appendChild(createKnob({ id: m + '.cutoff', label: 'CUT KHZ', size: 34, hero: true }));
+      heroWrap.appendChild(createKnob({ id: m + '.cutoff', label: 'CUT KHZ', size: 38, hero: true }));
       kDeck.appendChild(heroWrap);
 
       const sRow = el('div', 'k-row');
-      sRow.appendChild(createKnob({ id: m + '.res', label: 'RES', size: 19 }));
-      sRow.appendChild(createKnob({ id: m + '.drive', label: 'DRV', size: 19 }));
-      sRow.appendChild(createKnob({ id: m + '.fat', label: 'BODY', size: 19 }));
-      sRow.appendChild(createKnob({ id: m + '.pan', label: 'PAN', size: 19 }));
-      sRow.appendChild(createKnob({ id: m + '.mix', label: 'MIX', size: 19 }));
-      sRow.appendChild(createKnob({ id: m + '.level', label: 'LVL', size: 19 }));
+      sRow.appendChild(createKnob({ id: m + '.res', label: 'RES', size: 22 }));
+      sRow.appendChild(createKnob({ id: m + '.drive', label: 'DRV', size: 22 }));
+      sRow.appendChild(createKnob({ id: m + '.fat', label: 'BODY', size: 22 }));
+      sRow.appendChild(createKnob({ id: m + '.pan', label: 'PAN', size: 22 }));
+      sRow.appendChild(createKnob({ id: m + '.mix', label: 'MIX', size: 22 }));
+      sRow.appendChild(createKnob({ id: m + '.level', label: 'LVL', size: 22 }));
       kDeck.appendChild(sRow);
       fltBodies[n] = kDeck;
       crBd.appendChild(kDeck);
@@ -2597,11 +2597,11 @@ export function mountAnalogConsole(controller, opts = {}) {
       body.appendChild(scopeRow);
 
       const kRow = el('div', 'k-row');
-      kRow.appendChild(createKnob({ id: m + '.attack', label: 'ATK', size: 19 }));
-      kRow.appendChild(createKnob({ id: m + '.hold', label: 'HLD', size: 19 }));
-      kRow.appendChild(createKnob({ id: m + '.decay', label: 'DEC', size: 19 }));
-      kRow.appendChild(createKnob({ id: m + '.sustain', label: 'SUS', size: 19 }));
-      kRow.appendChild(createKnob({ id: m + '.release', label: 'REL', size: 19 }));
+      kRow.appendChild(createKnob({ id: m + '.attack', label: 'ATK', size: 22 }));
+      kRow.appendChild(createKnob({ id: m + '.hold', label: 'HLD', size: 22 }));
+      kRow.appendChild(createKnob({ id: m + '.decay', label: 'DEC', size: 22 }));
+      kRow.appendChild(createKnob({ id: m + '.sustain', label: 'SUS', size: 22 }));
+      kRow.appendChild(createKnob({ id: m + '.release', label: 'REL', size: 22 }));
       body.appendChild(kRow);
 
       envBodies[n] = body;
@@ -2641,11 +2641,11 @@ export function mountAnalogConsole(controller, opts = {}) {
       body.appendChild(scopeWrap);
 
       const kRow = el('div', 'k-row');
-      kRow.appendChild(createKnob({ id: m + '.rate', label: 'RATE', size: 19 }));
-      kRow.appendChild(createKnob({ id: m + '.rise', label: 'FADE', size: 19 }));
-      kRow.appendChild(createKnob({ id: m + '.delay', label: 'DLY', size: 19 }));
-      kRow.appendChild(createKnob({ id: m + '.smooth', label: 'SMOOTH', size: 19 }));
-      kRow.appendChild(createKnob({ id: m + '.phase', label: 'PHS', size: 19 }));
+      kRow.appendChild(createKnob({ id: m + '.rate', label: 'RATE', size: 22 }));
+      kRow.appendChild(createKnob({ id: m + '.rise', label: 'FADE', size: 22 }));
+      kRow.appendChild(createKnob({ id: m + '.delay', label: 'DLY', size: 22 }));
+      kRow.appendChild(createKnob({ id: m + '.smooth', label: 'SMOOTH', size: 22 }));
+      kRow.appendChild(createKnob({ id: m + '.phase', label: 'PHS', size: 22 }));
       body.appendChild(kRow);
 
       lfoBodies[idx] = body;
