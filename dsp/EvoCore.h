@@ -675,8 +675,7 @@ public:
     {
         if (base[idx (P::arp_on)] > 0.5f)
         {
-            arpNoteOff (note);
-            return;
+            if (arpNoteOff (note)) return;
         }
         triggerVoiceNoteOff (note);
     }
@@ -875,13 +874,15 @@ private:
             if (wasEmpty) { arpStepIndex = 0; arpRepeatCount = 0; arpTotalSteps = 0; arpPhaseSamples = 0.f; }
         }
     }
-    void arpNoteOff (int rawNote) noexcept
+    bool arpNoteOff (int rawNote) noexcept
     {
+        bool found = false;
         const bool latch = base[idx (P::arp_latch)] > 0.5f;
         for (int i = 0; i < arpHeldCount; ++i)
         {
             if (arpHeld[i].note == rawNote)
             {
+                found = true;
                 if (latch) { arpHeld[i].physicallyHeld = false; }
                 else
                 {
@@ -896,13 +897,14 @@ private:
             triggerVoiceNoteOff (arpPlayingNote);
             arpPlayingNote = -1; arpStepActive = false;
         }
+        return found;
     }
     void stepArp (int m)
     {
         const bool on = base[idx (P::arp_on)] > 0.5f;
         if (! on)
         {
-            if (arpWasOn)
+            if (arpWasOn || arpHeldCount > 0)
             {
                 if (arpStepActive && arpPlayingNote >= 0) triggerVoiceNoteOff (arpPlayingNote);
                 resetArpState();

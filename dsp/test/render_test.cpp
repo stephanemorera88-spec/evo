@@ -866,6 +866,135 @@ int main()
         std::printf ("%-60s relDiff %.4f  %s\n", "arp.on steps held chord notes", relDiff (aOff, aOn), arpOk ? "PASS" : "FAIL");
         arpOk ? ++pass : ++fail;
 
+        // arp.on switched on while a note is held, page preview across arp.on in both orders,
+        // reverse switch, sustain pedal, and latch invariants.
+        {
+            auto stepSec = [&] (Core& c, float sec) {
+                const int total = (int) (sr * sec);
+                std::vector<float> lb ((size_t) block), rb ((size_t) block);
+                for (int done = 0; done < total; done += block)
+                    c.process (lb.data(), rb.data(), std::min (block, total - done));
+            };
+            // Init env1.release is 300 ms (~864 ms to Env::Idle); 1.2 s clears the tail cleanly.
+            constexpr float releaseSec = 1.2f;
+
+            // (a) Hold 48 with arp off -> set arp.on -> release 48 -> voices returns to 0
+            {
+                Core c; c.prepare (sr, block);
+                c.applyPending();
+                c.noteOn (48, 0.8f);
+                stepSec (c, 0.2f);
+                const int heldV = c.getFeatures().voices;
+                set (c, "arp.on", 1.f);
+                stepSec (c, 0.2f);
+                c.noteOff (48);
+                stepSec (c, releaseSec);
+                const int relV = c.getFeatures().voices;
+                const bool ok = heldV == 1 && relV == 0;
+                std::printf ("%-60s held %d -> released %d  %s\n", "arp switch on while note 48 held releases cleanly", heldV, relV, ok ? "PASS" : "FAIL");
+                ok ? ++pass : ++fail;
+            }
+
+            // (b1) Page preview note 36 on -> arp.on applied -> timed noteOff -> voices returns to 0
+            // (b2) arp.on applied -> page preview note 36 on -> timed noteOff -> voices returns to 0
+            for (int order = 0; order < 2; ++order)
+            {
+                Core c; c.prepare (sr, block);
+                c.applyPending();
+                if (order == 0)
+                {
+                    c.noteOn (36, 0.88f);
+                    stepSec (c, 0.05f);
+                    set (c, "arp.on", 1.f);
+                }
+                else
+                {
+                    set (c, "arp.on", 1.f);
+                    stepSec (c, 0.05f);
+                    c.noteOn (36, 0.88f);
+                }
+                stepSec (c, 1.65f); // 1650 ms audition window
+                const int midV = c.getFeatures().voices;
+                c.noteOff (36);
+                stepSec (c, releaseSec);
+                const int endV = c.getFeatures().voices;
+                const bool ok = midV >= 1 && endV == 0;
+                std::printf ("%-60s order %d mid %d -> end %d  %s\n",
+                    order == 0 ? "preview note 36 before arp.on releases to 0" : "preview note 36 after arp.on releases to 0",
+                    order, midV, endV, ok ? "PASS" : "FAIL");
+                ok ? ++pass : ++fail;
+            }
+
+            // (c1) Normal arp: hold with arp on steps and stops on release
+            {
+                Core c; c.prepare (sr, block);
+                set (c, "arp.on", 1.f); set (c, "arp.division", (float) E::arp_division::_1_16);
+                c.applyPending();
+                c.noteOn (48, 0.8f); c.noteOn (55, 0.8f);
+                stepSec (c, 0.35f);
+                const int onV = c.getFeatures().voices;
+                c.noteOff (48); c.noteOff (55);
+                stepSec (c, releaseSec);
+                const int offV = c.getFeatures().voices;
+                const bool ok = onV >= 1 && offV == 0;
+                std::printf ("%-60s held %d -> released %d  %s\n", "arp on steps and stops cleanly on release", onV, offV, ok ? "PASS" : "FAIL");
+                ok ? ++pass : ++fail;
+            }
+
+            // (c2) Latch on still latches after physical key release
+            {
+                Core c; c.prepare (sr, block);
+                set (c, "arp.on", 1.f); set (c, "arp.latch", 1.f); set (c, "arp.division", (float) E::arp_division::_1_16);
+                c.applyPending();
+                c.noteOn (48, 0.8f);
+                stepSec (c, 0.25f);
+                c.noteOff (48);
+                stepSec (c, releaseSec);
+                const int latchV = c.getFeatures().voices;
+                const float latchRms = c.getFeatures().rms;
+                const bool ok = latchV >= 1 && latchRms > 0.01f;
+                std::printf ("%-60s after release voices %d rms %.3f  %s\n", "arp.latch keeps stepping after key release", latchV, latchRms, ok ? "PASS" : "FAIL");
+                ok ? ++pass : ++fail;
+            }
+
+            // (d) Reverse switch: hold with arp on -> turn arp off -> release -> voices returns to 0
+            {
+                Core c; c.prepare (sr, block);
+                set (c, "arp.on", 1.f); set (c, "arp.range", 2.f); set (c, "arp.division", (float) E::arp_division::_1_16);
+                c.applyPending();
+                c.noteOn (48, 0.8f);
+                stepSec (c, 0.4f);
+                set (c, "arp.on", 0.f);
+                stepSec (c, 0.1f);
+                c.noteOff (48);
+                stepSec (c, releaseSec);
+                const int endV = c.getFeatures().voices;
+                const bool ok = endV == 0;
+                std::printf ("%-60s end voices %d  %s\n", "arp switched off while key held releases to 0", endV, ok ? "PASS" : "FAIL");
+                ok ? ++pass : ++fail;
+            }
+
+            // (e) Sustain pedal across arp.on switch: holds until pedal up, then releases to 0
+            {
+                Core c; c.prepare (sr, block);
+                c.applyPending();
+                c.noteOn (48, 0.8f);
+                c.setSustainPedal (true);
+                stepSec (c, 0.15f);
+                set (c, "arp.on", 1.f);
+                stepSec (c, 0.15f);
+                c.noteOff (48);
+                stepSec (c, releaseSec);
+                const int pedDownV = c.getFeatures().voices;
+                c.setSustainPedal (false);
+                stepSec (c, releaseSec);
+                const int pedUpV = c.getFeatures().voices;
+                const bool ok = pedDownV == 1 && pedUpV == 0;
+                std::printf ("%-60s pedalDown %d -> pedalUp %d  %s\n", "sustain pedal holds pre-arp note then releases on pedal up", pedDownV, pedUpV, ok ? "PASS" : "FAIL");
+                ok ? ++pass : ++fail;
+            }
+        }
+
         // kb.scale quantization snaps C#3 (49, ~138.6 Hz) to C3 (~130.8 Hz) or D3 (~146.8 Hz) in C Major
         auto renderKbNote = [&] (int scaleEnum) {
             Core c; c.prepare (sr, block);
