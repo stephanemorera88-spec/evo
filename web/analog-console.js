@@ -3777,6 +3777,15 @@ export function mountAnalogConsole(controller, opts = {}) {
     scheduleRedrawCanvases();
   });
 
+  if (typeof controller.onPatchPreview === 'function') {
+    controller.onPatchPreview((hudMsg) => {
+      if (!isConsoleActive()) return;
+      syncControlsFromPatch();
+      redrawCanvases();
+      if (hudMsg) setWhisperEcho(hudMsg);
+    });
+  }
+
   controller.onEcho((msg) => {
     if (msg) setWhisperEcho(msg);
   });

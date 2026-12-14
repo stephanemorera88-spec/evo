@@ -1335,3 +1335,312 @@ test('page keys take over a pending pointer preview and block further sculpt aud
   ctl.releaseVoice('key_a');
   assert.deepEqual(env.calls.notesOff, [{ note: 48 }]);
 });
+
+test('sculpting direction reversal and return-to-origin push restored pre-drag values and rack to host while holding MIDI', async () => {
+  const env = createFakeHost();
+  const ctl = makeController(env);
+  await ctl.restore();
+  ctl.receiveFeatures({ voices: 1, rms: 0.14 });
+  env.calls.edits.length = 0;
+
+  const pIdx = (id) => ctl.codec.paramIndex(id);
+  const writeVal = (call, id) => call.writes.find((w) => w.index === pIdx(id))?.value;
+
+  // 1. Halo horizontal drag on Init Patch wires an LFO 1 matrix row (structural) + changes lfo1.rate,
+  // then returning inside < 8px origin restores the pre-drag lfo1.rate AND pre-drag matrix rack live!
+  const startRate = ctl.getPatch().lfo1.rate;
+  const startMatrixLen = ctl.getPatch().matrix.length;
+  const haloStart = { pointerId: 11, clientX: 90, clientY: 90, width: 1120, height: 700, zoneAt: () => 'halo' };
+  const down = ctl.beginSculpt(haloStart);
+  assert.equal(down.noteKey, null, 'fallback host with held external MIDI voice suppresses pointer preview note');
+  assert.deepEqual(env.calls.notesOn, []);
+
+  ctl.moveSculpt({ ...haloStart, clientX: 310 });
+  ctl.stepFrame(env.advanceMs(16));
+  assert.equal(env.calls.edits.length, 1);
+  assert.ok(writeVal(env.calls.edits[0], 'lfo1.rate') > startRate);
+  assert.ok(env.calls.edits[0].rack !== null, 'live Halo preview pushes auto-wired LFO 1 matrix rack');
+  assert.equal(ctl.getPatch().matrix.length, startMatrixLen + 1);
+
+  // Drag back inside the 8px origin deadzone: must restore BOTH lfo1.rate and the pre-drag rack live
+  ctl.moveSculpt({ ...haloStart, clientX: 92 });
+  ctl.stepFrame(env.advanceMs(16));
+  assert.equal(env.calls.edits.length, 2, 'returning to origin flushes restored preview writes instead of skipping');
+  assert.equal(writeVal(env.calls.edits[1], 'lfo1.rate'), startRate);
+  assert.ok(env.calls.edits[1].rack !== null, 'returning to origin re-pushes pre-drag rack after structural preview');
+  assert.equal(ctl.getPatch().matrix.length, startMatrixLen);
+
+  // Release at origin: endSculpt also guarantees restored engine state and adds 0 undo steps
+  const endOrigin = await ctl.endSculpt({ pointerId: 11 });
+  assert.equal(endOrigin.sculpted, true);
+  assert.equal(endOrigin.result.kind, 'nothing');
+  assert.equal(writeVal(env.calls.edits.at(-1), 'lfo1.rate'), startRate);
+  assert.ok(env.calls.edits.at(-1).rack !== null);
+  assert.equal(ctl.session.history.length, 0);
+
+  // 2. Core drag out and back to exact pre-drag warmth (0.25 -> 0.8 -> 0.25) while displaced horizontally:
+  // live preview and commit must explicitly write 0.25 back so the DSP engine never sticks at 0.8.
+  env.calls.edits.length = 0;
+  const coreStart = { pointerId: 12, clientX: 560, clientY: 350, width: 1120, height: 700 };
+  ctl.beginSculpt(coreStart);
+  ctl.moveSculpt({ ...coreStart, clientX: 660, clientY: 170 }); // warmth up + drift up
+  ctl.stepFrame(env.advanceMs(16));
+  assert.ok(writeVal(env.calls.edits.at(-1), 'analog.warmth') > 0.25);
+
+  ctl.moveSculpt({ ...coreStart, clientX: 660, clientY: 350 }); // dy = 0 -> warmth back to 0.25, dx = +100 -> drift still > 0.15
+  ctl.stepFrame(env.advanceMs(16));
+  assert.equal(writeVal(env.calls.edits.at(-1), 'analog.warmth'), 0.25, 'reversing warmth to start value pushes 0.25 live');
+
+  await ctl.endSculpt({ pointerId: 12 });
+  assert.equal(writeVal(env.calls.edits.at(-1), 'analog.warmth'), 0.25, 'endSculpt includes restored warmth write');
+  assert.deepEqual(env.calls.notesOff, []);
+});
+
+test('2D XY diagonal sculpting updates both axes without locking out when initial axis is at ceiling', async () => {
+  const env = createFakeHost();
+  const ctl = makeController(env);
+  await ctl.restore();
+  ctl.receiveFeatures({ voices: 1, rms: 0.12 });
+
+  // Park Filter 1 ON at its 20000 Hz ceiling (the exact state seen repeatedly in live logs)
+  await ctl.submitSentence('turn on filter 1, set filter 1 cutoff to 20000 hz', { skipAudition: true });
+  const histBefore = ctl.session.history.length;
+  const resBefore = ctl.getPatch().filter1.res;
+
+  // Cross 8px threshold vertically upward first (hitting the 20 kHz ceiling), then sweep right + down
+  const pos = { pointerId: 21, clientX: 560, clientY: 160, width: 1120, height: 700, zoneAt: () => 'crown' };
+  ctl.beginSculpt(pos);
+  const firstMove = ctl.moveSculpt({ ...pos, clientX: 562, clientY: 146 }); // dy = -14px, dx = +2px
+  assert.equal(firstMove.axis, 'v');
+  assert.equal(ctl.getPatch().filter1.res, resBefore, 'sub-8px X jitter keeps pure vertical drag on vertical axis');
+
+  const diagMove = ctl.moveSculpt({ ...pos, clientX: 780, clientY: 260 }); // dx = +220px, dy = +100px
+  assert.equal(diagMove.axis, 'xy');
+  assert.ok(ctl.getPatch().filter1.cutoff < 20000, 'vertical sweep lowers cutoff from 20 kHz');
+  assert.ok(ctl.getPatch().filter1.res > resBefore + 0.2, 'horizontal sweep increases resonance instead of locking out');
+  assert.ok(ctl.getPatch().filter1.drive > 0.2, 'horizontal sweep increases filter drive simultaneously');
+
+  const end = await ctl.endSculpt({ pointerId: 21 });
+  assert.equal(end.sculpted, true);
+  assert.equal(ctl.session.history.length, histBefore + 1, 'diagonal 2D drag commits as 1 atomic undo step');
+
+  // Verify single-axis Core vertical drag with < 8px horizontal wobble still leaves drift untouched
+  const driftBefore = ctl.getPatch().analog.drift;
+  const corePos = { pointerId: 22, clientX: 560, clientY: 350, width: 1120, height: 700, zoneAt: () => 'core' };
+  ctl.beginSculpt(corePos);
+  const coreMove = ctl.moveSculpt({ ...corePos, clientX: 566, clientY: 210 }); // dx = +6px (< 8px), dy = -140px
+  assert.equal(coreMove.axis, 'v');
+  assert.equal(ctl.getPatch().analog.drift, driftBefore);
+  await ctl.endSculpt({ pointerId: 22 });
+  assert.equal(ctl.getPatch().analog.drift, driftBefore);
+});
+
+test('held-MIDI sculpting across Init Patch, Warm Synthwave Reese, and Deep Obsidian Sub audibly engages all 4 zones', async (t) => {
+  const env = createFakeHost();
+  const events = [];
+  let step = 'init';
+  env.host.applyEdits = (writes, rack, patch, session) => {
+    events.push({ step, args: [writes, rack, patch, session, 0] });
+    return writes.length;
+  };
+  env.host.previewOn = (note, velocity) => events.push({ step, note, velocity, automatic: true });
+  env.host.noteOff = (note) => events.push({ step, note, velocity: 0, automatic: false });
+
+  const ctl = makeController(env);
+  await ctl.restore();
+  ctl.receiveFeatures({ voices: 1, rms: 0.14 });
+
+  // 1. Init Patch: Crown horizontal enables Filter 1 at its 2000 Hz base cutoff (not 20000 Hz) so res & drive bite
+  const crownPos = { pointerId: 31, clientX: 560, clientY: 150, width: 1120, height: 700, zoneAt: () => 'crown' };
+  step = 'init crown down';
+  ctl.beginSculpt(crownPos);
+  step = 'init crown right';
+  ctl.moveSculpt({ ...crownPos, clientX: 780, clientY: 152 });
+  ctl.flushPreview();
+  await ctl.endSculpt({ pointerId: 31 });
+  assert.equal(ctl.getPatch().filter1.on, 1);
+  assert.equal(ctl.getPatch().filter1.cutoff, 2000, 'Crown horizontal keeps 2000 Hz base cutoff instead of parking at 20 kHz');
+  assert.equal(ctl.getPatch().oscA.route, 'filter1');
+  assert.equal(ctl.getPatch().oscB.route, 'filter1');
+  assert.ok(ctl.getPatch().filter1.res > 0.4);
+  assert.ok(ctl.getPatch().filter1.drive > 0.2);
+
+  // Undo restores exact pre-drag Init Patch state on the held MIDI voice
+  step = 'init undo crown';
+  await ctl.undo({ skipAudition: true });
+  assert.equal(ctl.getPatch().filter1.on, 0);
+
+  // 2. Init Patch: Halo horizontal auto-wires LFO 1 to active rack filter cutoff and sweeps rate
+  const haloPos = { pointerId: 32, clientX: 100, clientY: 100, width: 1120, height: 700, zoneAt: () => 'halo' };
+  step = 'init halo down';
+  ctl.beginSculpt(haloPos);
+  step = 'init halo right';
+  ctl.moveSculpt({ ...haloPos, clientX: 320, clientY: 102 });
+  ctl.flushPreview();
+  await ctl.endSculpt({ pointerId: 32 });
+  assert.ok(
+    ctl.getPatch().matrix.some((r) => r.source === 'lfo1' && r.target === 'fx.main[0].cutoff' && !r.bypass),
+    'Init Patch Halo horizontal wires lfo1 to active rack filter cutoff',
+  );
+  assert.ok(ctl.getPatch().lfo1.rate > 4);
+  // Live signals reflect LFO 1 lead and wobble when EvoCore reports active wobble modulation
+  ctl.receiveFeatures({ voices: 1, rms: 0.14, wobble: 0.25, lfoOut: [0.9, 0, 0, 0, 0, 0, 0, 0, 0, 0] }, 1.0);
+  const sigWob = ctl.stepFrame(1050);
+  assert.equal(sigWob.lfoLead, 0, 'Halo horizontal sets lfo1 as lead modulator');
+  assert.equal(sigWob.wobble, 1, 'Halo horizontal produces live wobble signal');
+
+  // 3. Warm Synthwave Reese (seed pill from Init Patch): Halo horizontal wires ungated lfo1 -> filter1.cutoff
+  step = 'reset init for reese';
+  await ctl.submitSentence('init patch', { force: true, skipAudition: true });
+  step = 'seed warm synthwave reese';
+  await ctl.submitSentence('A wavetable to brass, set unison on A to 7 voices, add distortion, warmer, add hyper', {
+    skipAudition: true,
+  });
+  assert.equal(ctl.getPatch().filter1.on, 1);
+  assert.equal(
+    ctl.getPatch().matrix.some((r) => r.source === 'lfo1' && r.aux === 'none' && !r.bypass),
+    false,
+    'Warm Synthwave Reese starts with only macro-gated (zeroed) lfo1 modulation',
+  );
+  step = 'reese halo down';
+  ctl.beginSculpt(haloPos);
+  step = 'reese halo right';
+  ctl.moveSculpt({ ...haloPos, clientX: 320, clientY: 102 });
+  ctl.flushPreview();
+  await ctl.endSculpt({ pointerId: 32 });
+  assert.ok(
+    ctl.getPatch().matrix.some((r) => r.source === 'lfo1' && r.target === 'filter1.cutoff' && r.aux === 'none' && !r.bypass),
+    'Warm Synthwave Reese Halo horizontal wires ungated lfo1 -> filter1.cutoff',
+  );
+
+  // 4. Deep Obsidian Sub: test all 4 zones (Halo macro-gated LFO row preserved, Wings lifts utility.width, Core warmth & drift)
+  step = 'load obsidian-sub';
+  await ctl.loadPreset('obsidian-sub', { skipAudition: true });
+  const gatedObsidianRow = structuredClone(ctl.getPatch().matrix[8]);
+  assert.equal(gatedObsidianRow.aux, 'macro5');
+  assert.equal(ctl.getPatch().macro5.value, 0);
+  assert.equal(ctl.getPatch().fx.main[1].type, 'utility');
+  assert.equal(ctl.getPatch().fx.main[1].params.width, 0);
+
+  step = 'obsidian halo down';
+  ctl.beginSculpt(haloPos);
+  step = 'obsidian halo right';
+  ctl.moveSculpt({ ...haloPos, clientX: 340, clientY: 102 });
+  ctl.flushPreview();
+  await ctl.endSculpt({ pointerId: 32 });
+  assert.deepEqual(ctl.getPatch().matrix[8], gatedObsidianRow, 'zeroed macro5 Sub Pulse row stays untouched');
+  assert.equal(ctl.getPatch().macro5.value, 0);
+  assert.ok(
+    ctl.getPatch().matrix.some((r) => r.source === 'lfo1' && r.target === 'filter1.cutoff' && r.aux === 'none' && !r.bypass),
+    'Deep Obsidian Sub Halo horizontal adds audible ungated lfo1 row',
+  );
+
+  const wingsPos = { pointerId: 33, clientX: 260, clientY: 350, width: 1120, height: 700, zoneAt: () => 'left' };
+  step = 'obsidian wings down';
+  ctl.beginSculpt(wingsPos);
+  step = 'obsidian wings diag';
+  ctl.moveSculpt({ ...wingsPos, clientX: 480, clientY: 210 });
+  ctl.flushPreview();
+  await ctl.endSculpt({ pointerId: 33 });
+  assert.ok(ctl.getPatch().fx.main[1].params.width > 0.25, 'Wings horizontal lifts active utility.width above 0');
+  assert.equal(ctl.getPatch().fx.main[1].params.monoBassFreq, 180, 'sub monoBassFreq stays anchored at 180 Hz');
+  assert.ok(ctl.getPatch().oscA.warp1.amount > 0.3, 'Wings diagonal also engages FM warp');
+
+  // Test live preview + direction reversal back to origin inside the processor trace too!
+  const corePos = { pointerId: 34, clientX: 560, clientY: 350, width: 1120, height: 700, zoneAt: () => 'core' };
+  step = 'obsidian core down';
+  ctl.beginSculpt(corePos);
+  step = 'obsidian core out';
+  ctl.moveSculpt({ ...corePos, clientX: 780, clientY: 190 });
+  ctl.flushPreview();
+  assert.ok(ctl.getPatch().analog.warmth > 0.7);
+  assert.ok(ctl.getPatch().analog.drift > 0.45);
+  step = 'obsidian core return';
+  ctl.moveSculpt({ ...corePos, clientX: 562, clientY: 348 });
+  ctl.flushPreview();
+  await ctl.endSculpt({ pointerId: 34 });
+  assert.equal(ctl.getPatch().analog.warmth, 0.46);
+  assert.equal(ctl.getPatch().analog.drift, 0.08);
+
+  assert.deepEqual(env.calls.notesOn, []);
+  assert.equal(events.filter((e) => e.automatic).length, events.filter((e) => e.velocity === 0).length);
+
+  if (process.env.EVO_PROCESSOR_TEST) {
+    const { spawnSync } = await import('node:child_process');
+    const result = spawnSync(process.env.EVO_PROCESSOR_TEST, [], {
+      input: JSON.stringify({ pitch: 36, events }),
+      encoding: 'utf8',
+    });
+    assert.equal(result.status, 0, result.error?.message ?? result.stdout + result.stderr);
+    t.diagnostic(result.stdout);
+  }
+});
+
+test('Stainless Console Specimen Porthole scales sculpt travel to canvasRect and live-syncs controls during moveSculpt', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const dom = installMinimalDom();
+  let ctl = null;
+  try {
+    const env = createFakeHost();
+    ctl = makeController(env);
+    await ctl.restore();
+    const ui = mountAnalogConsole(ctl);
+    ui.setViewMode('console');
+    ctl.receiveFeatures({ voices: 1, rms: 0.12 });
+
+    // Porthole is 273x273 inside a 1120x700 window
+    const portholeRect = { left: 420, top: 130, right: 693, bottom: 403, width: 273, height: 273 };
+    const startX = 480;
+    const startY = 270;
+
+    ctl.beginSculpt({
+      pointerId: 41,
+      clientX: startX,
+      clientY: startY,
+      width: 1120,
+      height: 700,
+      canvasRect: portholeRect,
+      zoneAt: () => 'left',
+    });
+
+    // Drag -90px Y (~33% of 273px porthole height) while in console mode
+    const mv = ctl.moveSculpt({
+      pointerId: 41,
+      clientX: startX,
+      clientY: startY - 90,
+      width: 1120,
+      height: 700,
+      canvasRect: portholeRect,
+      zoneAt: () => 'left',
+      consoleActive: true,
+    });
+    assert.equal(mv.sculpting, true);
+    assert.equal(ctl.getPatch().oscA.warp1.mode, 'fm');
+    assert.ok(
+      ctl.getPatch().oscA.warp1.amount >= 0.6,
+      `expected porthole-scaled warp >= 0.6, got ${ctl.getPatch().oscA.warp1.amount}`,
+    );
+
+    // Console controls and Whisper echo must update LIVE during moveSculpt before pointerup
+    const plateWings = dom.walkAll(dom.body, (n) => n.id === 'plateWings')[0];
+    const selects = dom.walkAll(plateWings, (n) => n.tagName === 'SELECT');
+    assert.ok(
+      selects.some((s) => s.value === 'fm'),
+      'Osc A Warp 1 mode select updates live to fm during porthole moveSculpt',
+    );
+    const whisperEcho = dom.body.querySelector('.ac-whisper-echo');
+    assert.match(whisperEcho.textContent, /^WINGS \u00b7 Osc A Warp/);
+
+    // leaveCanvas during an active captured drag must not reset pointer coordinates to (-1, -1)
+    ctl.leaveCanvas();
+    assert.ok(ctl.pointer.x >= 0 && ctl.pointer.y >= 0);
+
+    const end = await ctl.endSculpt({ pointerId: 41 });
+    assert.equal(end.sculpted, true);
+    assert.deepEqual(env.calls.notesOn, []);
+    assert.deepEqual(env.calls.notesOff, []);
+  } finally {
+    if (ctl) ctl.dispose();
+    dom.restore();
+  }
+});
