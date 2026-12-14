@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "PageLog.h"
 #include "BinaryData.h"
 #include "WebAssetTable.h"
 
@@ -31,11 +32,10 @@ EvoEditor::EvoEditor (EvoProcessor& p)
                .withNativeFunction ("getHostParams", [this] (auto& args, auto complete) { getHostParams (args, complete); })
                .withNativeFunction ("log",           [] (auto& args, auto complete)
                 {
-                    static juce::File logFile = juce::File::getSpecialLocation (juce::File::userHomeDirectory).getChildFile ("Library/Logs/EVO/page.log");
-                    logFile.getParentDirectory().createDirectory();
+                    static const std::filesystem::path logFile = juce::File::getSpecialLocation (juce::File::userHomeDirectory)
+                        .getChildFile ("Library/Logs/EVO/page.log").getFullPathName().toRawUTF8();
                     const auto line = juce::Time::getCurrentTime().formatted ("%H:%M:%S ") + (args.size() > 0 ? args[0].toString() : juce::String()) + "\n";
-                    logFile.appendText (line);
-                    complete (true);
+                    complete (evo::appendPageLog (logFile, line.toRawUTF8()));
                 })
                .withNativeFunction ("noteOn",     [this] (auto& args, auto complete) { noteEvent (args, complete, true); })
                .withNativeFunction ("noteOff",    [this] (auto& args, auto complete) { noteEvent (args, complete, false); })
