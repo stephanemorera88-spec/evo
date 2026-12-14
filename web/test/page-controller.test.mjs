@@ -709,6 +709,7 @@ function installMinimalDom() {
   return {
     body,
     walkAll,
+    dispatchWindow(type, event = {}) { for (const fn of winListeners.get(type) ?? []) fn(event); },
     restore() {
       globalThis.document = prevDoc;
       globalThis.window = prevWin;
@@ -970,4 +971,88 @@ test('native preview gets a separate attack and explicit C2 can take over', asyn
   env.advanceMs(1700);
   env.flushDueTimers();
   assert.deepEqual(env.calls.notesOff, [{ note: 36 }]);
+});
+
+test('macro drag brackets previews and the final write, ignoring stale host telemetry', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const dom = installMinimalDom();
+  try {
+    const env = createFakeHost();
+    const ctl = makeController(env);
+    await ctl.restore();
+    const events = [];
+    const index = schema.params.findIndex(p => p.id === 'macro1.value');
+    env.host.beginHostGesture = i => events.push(['begin', i]);
+    env.host.endHostGesture = i => events.push(['end', i]);
+    env.host.applyEdits = (writes, _rack, _patch, session) => {
+      for (const w of writes) events.push([session ? 'commit' : 'preview', w.index, w.value]);
+      return writes.length;
+    };
+    const ui = mountAnalogConsole(ctl);
+    ui.setViewMode('console');
+    const knob = dom.body.querySelector('.ac-macro-grid').querySelector('.ac-knob-wrap');
+    const before = ctl.session.history.length;
+    knob.dispatch('pointerdown');
+    knob.dispatch('pointermove', { clientY: 20 });
+    ctl.flushPreview();
+    knob.dispatch('pointermove', { clientY: 0 });
+    const last = ctl.getPatch().macro1.value;
+    ctl.receiveFeatures({ macros: [0.1, 0.75] });
+    assert.equal(ctl.getPatch().macro1.value, last);
+    assert.equal(ctl.getPatch().macro2.value, 0.75);
+    knob.dispatch('pointerup');
+    knob.dispatch('lostpointercapture');
+    assert.deepEqual(events.map(e => e[0]), ['begin', 'preview', 'preview', 'commit', 'end']);
+    assert.ok(events.every(e => e[1] === index));
+    assert.equal(events.at(-2)[2], last);
+    assert.equal(ctl.session.history.length, before + 1);
+    ctl.receiveFeatures({ macros: [0.25] });
+    assert.equal(ctl.getPatch().macro1.value, 0.25);
+    events.length = 0;
+    knob.dispatch('dblclick');
+    assert.deepEqual(events.map(e => e[0]), ['commit']);
+  } finally {
+    dom.restore();
+  }
+});
+
+test('gesture cleanup handles cancellation, capture loss, blur, view change and page close', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const dom = installMinimalDom();
+  try {
+    const env = createFakeHost();
+    const events = [];
+    env.host.beginHostGesture = i => events.push(['begin', i]);
+    env.host.endHostGesture = i => events.push(['end', i]);
+    const ctl = makeController(env);
+    await ctl.restore();
+    const ui = mountAnalogConsole(ctl);
+    ui.setViewMode('console');
+    const knobs = dom.body.querySelector('.ac-macro-grid').querySelectorAll('.ac-knob-wrap');
+    assert.equal(knobs.length, 8);
+    for (const [i, knob] of knobs.entries()) {
+      const index = schema.params.findIndex(p => p.id === `macro${i + 1}.value`);
+      knob.dispatch('pointerdown');
+      knob.dispatch('pointerup', { pointerId: 2 });
+      assert.deepEqual(events, [['begin', index]]);
+      knob.dispatch(i % 2 ? 'lostpointercapture' : 'pointercancel');
+      knob.dispatch('pointerup');
+      assert.deepEqual(events, [['begin', index], ['end', index]]);
+      events.length = 0;
+    }
+    const master = dom.body.querySelector('.ac-channel-strip.master').querySelector('.ac-fader-track');
+    const index = schema.params.findIndex(p => p.id === 'master.level');
+    for (const event of ['blur', 'pagehide', 'view']) {
+      master.dispatch('pointerdown');
+      if (event === 'view') ui.setViewMode('creature');
+      else dom.dispatchWindow(event);
+      master.dispatch('lostpointercapture');
+      assert.deepEqual(events, [['begin', index], ['end', index]]);
+      events.length = 0;
+    }
+    assert.equal(ctl.beginHostGesture('filter1.cutoff'), false);
+    assert.deepEqual(events, []);
+  } finally {
+    dom.restore();
+  }
 });

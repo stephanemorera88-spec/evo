@@ -71,6 +71,9 @@ public:
     // Message thread API used by the editor.
     unsigned stateRevision() const noexcept { return recalled.load (std::memory_order_acquire); }
     int applyEdits (const juce::Array<juce::var>&);
+    bool beginHostGesture (int coreIndex);
+    bool endHostGesture (int coreIndex);
+    void endAllHostGestures();
     juce::String getPatchJson() const { const juce::ScopedLock lock (editLock); return patchJson; }
     juce::String getSessionJson() const { const juce::ScopedLock lock (editLock); return sessionJson; }
     evo::Features features() const { return core.getFeatures(); }
@@ -104,6 +107,7 @@ private:
 
     evo::Core core;
     std::array<juce::AudioParameterFloat*, kNumHostParams> hostParams {};
+    std::array<bool, kNumHostParams> openGestures {}; // message thread only
     std::array<MacroParameter*, kNumMacros> macroParams {};
     juce::String patchJson;
     juce::String sessionJson;

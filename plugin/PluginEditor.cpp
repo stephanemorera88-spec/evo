@@ -2,11 +2,29 @@
 #include "BinaryData.h"
 #include "WebAssetTable.h"
 
+namespace
+{
+bool validGesture (const juce::Array<juce::var>& args, unsigned revision)
+{
+    if (args.size() != 2 || (double) args[1] != revision) return false;
+    const auto& index = args[0];
+    return (index.isInt() || index.isInt64() || index.isDouble())
+        && (double) index >= 0 && (double) index < evo::kNumParams && (double) index == (int) index;
+}
+}
+
 EvoEditor::EvoEditor (EvoProcessor& p)
     : AudioProcessorEditor (&p), proc (p), pageRevision (p.stateRevision()),
       web (juce::WebBrowserComponent::Options{}
                .withNativeIntegrationEnabled()
+               .withInitialisationData ("isStandalone", p.wrapperType == juce::AudioProcessor::wrapperType_Standalone)
                .withNativeFunction ("getRevision", [this] (auto&, auto complete) { complete ((double) proc.stateRevision()); })
+               .withNativeFunction ("beginHostGesture", [this] (auto& args, auto complete) {
+                   complete (validGesture (args, proc.stateRevision()) && proc.beginHostGesture ((int) args[0]));
+               })
+               .withNativeFunction ("endHostGesture", [this] (auto& args, auto complete) {
+                   complete (validGesture (args, proc.stateRevision()) && proc.endHostGesture ((int) args[0]));
+               })
                .withNativeFunction ("applyEdits",    [this] (auto& args, auto complete) { applyEdits (args, complete); })
                .withNativeFunction ("getPatch",      [this] (auto& args, auto complete) { getPatch (args, complete); })
                .withNativeFunction ("getSession",    [this] (auto& args, auto complete) { getSession (args, complete); })
@@ -33,6 +51,7 @@ EvoEditor::EvoEditor (EvoProcessor& p)
 EvoEditor::~EvoEditor()
 {
     stopTimer();
+    proc.endAllHostGestures();
     proc.releasePageNotes();
 }
 
@@ -45,6 +64,7 @@ void EvoEditor::timerCallback()
     if (revision != pageRevision)
     {
         pageRevision = revision;
+        proc.endAllHostGestures();
         proc.releasePageNotes();
         web.refresh();
         return;

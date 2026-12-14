@@ -115,7 +115,27 @@ export function mountAnalogConsole(controller, opts = {}) {
   let activeFxBus = 'main';
   let selectedFxSlot = -1;
   let pianoOctave = 2; // C2 = 36
-  let activeDragKey = null;
+  const hostDrags = new Map();
+
+  function startParamDrag(id, finish) {
+    if (controller.beginHostGesture(id)) hostDrags.set(id, finish);
+  }
+
+  function finishParamDrag(id, commit) {
+    try {
+      flushPendingWrites();
+      commit();
+    } finally {
+      hideTooltip();
+      if (hostDrags.delete(id)) controller.endHostGesture(id);
+    }
+  }
+
+  function finishHostDrags() {
+    for (const finish of hostDrags.values()) finish();
+  }
+  window.addEventListener('blur', finishHostDrags);
+  window.addEventListener('pagehide', finishHostDrags);
 
   function isConsoleActive() {
     return document.body.classList.contains('console-mode');
@@ -772,7 +792,7 @@ export function mountAnalogConsole(controller, opts = {}) {
 
     let dragState = null;
     wrap.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || dragState) return;
       if (armedModSource && isModTarget) {
         e.preventDefault();
         e.stopPropagation();
@@ -792,7 +812,7 @@ export function mountAnalogConsole(controller, opts = {}) {
         startNorm: toConsoleNorm(def, cur),
         beforeSnapshot: controller.snapshotPatch(),
       };
-      activeDragKey = kOpts.id;
+      startParamDrag(kOpts.id, finishDrag);
       const rect = wrap.getBoundingClientRect();
       showTooltip(
         rect.left + rect.width / 2,
@@ -820,24 +840,19 @@ export function mountAnalogConsole(controller, opts = {}) {
     });
 
     function finishDrag(e) {
-      if (!dragState || dragState.id !== e.pointerId) return;
-      wrap.classList.remove('dragging');
-      flushPendingWrites();
-      const finalVal = readVal();
-      if (kOpts.setVal) {
-        kOpts.setVal(finalVal, true, dragState.beforeSnapshot);
-      } else {
-        controller.commitParam(kOpts.id, finalVal, {
-          beforeSnapshot: dragState.beforeSnapshot,
-          rampMs: 15,
-        });
-      }
+      if (!dragState || (e && dragState.id !== e.pointerId)) return;
+      const { beforeSnapshot } = dragState;
       dragState = null;
-      activeDragKey = null;
-      hideTooltip();
+      wrap.classList.remove('dragging');
+      finishParamDrag(kOpts.id, () => {
+        const finalVal = readVal();
+        if (kOpts.setVal) kOpts.setVal(finalVal, true, beforeSnapshot);
+        else controller.commitParam(kOpts.id, finalVal, { beforeSnapshot, rampMs: 15 });
+      });
     }
     wrap.addEventListener('pointerup', finishDrag);
     wrap.addEventListener('pointercancel', finishDrag);
+    wrap.addEventListener('lostpointercapture', finishDrag);
 
     wrap.addEventListener('dblclick', (e) => {
       e.preventDefault();
@@ -858,7 +873,7 @@ export function mountAnalogConsole(controller, opts = {}) {
     registerBinding({
       id: kOpts.id,
       sync() {
-        if (activeDragKey === kOpts.id) return;
+        if (dragState) return;
         renderVal(readVal());
       },
     });
@@ -892,7 +907,6 @@ export function mountAnalogConsole(controller, opts = {}) {
         startVal: Math.round(Number(readParam(getPatch(), id)) || 0),
         beforeSnapshot: controller.snapshotPatch(),
       };
-      activeDragKey = id;
     });
     box.addEventListener('pointermove', (e) => {
       if (!drag || drag.id !== e.pointerId) return;
@@ -914,7 +928,6 @@ export function mountAnalogConsole(controller, opts = {}) {
         rampMs: 12,
       });
       drag = null;
-      activeDragKey = null;
       hideTooltip();
     }
     box.addEventListener('pointerup', end);
@@ -957,12 +970,12 @@ export function mountAnalogConsole(controller, opts = {}) {
       showTooltip(rect.left + rect.width / 2, rect.top, label + ': ' + formatVal(def, val, id));
     }
     track.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || drag) return;
       e.preventDefault();
       controller.awaken(true);
       track.setPointerCapture(e.pointerId);
       drag = { id: e.pointerId, beforeSnapshot: controller.snapshotPatch() };
-      activeDragKey = id;
+      startParamDrag(id, end);
       updateFromClientY(e.clientY);
     });
     track.addEventListener('pointermove', (e) => {
@@ -970,24 +983,22 @@ export function mountAnalogConsole(controller, opts = {}) {
       updateFromClientY(e.clientY);
     });
     function end(e) {
-      if (!drag || drag.id !== e.pointerId) return;
-      flushPendingWrites();
-      controller.commitParam(id, readParam(getPatch(), id), {
-        beforeSnapshot: drag.beforeSnapshot,
-        rampMs: 15,
-      });
+      if (!drag || (e && drag.id !== e.pointerId)) return;
+      const { beforeSnapshot } = drag;
       drag = null;
-      activeDragKey = null;
-      hideTooltip();
+      finishParamDrag(id, () => {
+        controller.commitParam(id, readParam(getPatch(), id), { beforeSnapshot, rampMs: 15 });
+      });
     }
     track.addEventListener('pointerup', end);
     track.addEventListener('pointercancel', end);
+    track.addEventListener('lostpointercapture', end);
     track.addEventListener('dblclick', () => {
       commitInstantParam(id, def.def);
     });
 
     render();
-    controlBindings.push({ id, sync: () => { if (activeDragKey !== id) render(); } });
+    controlBindings.push({ id, sync: () => { if (!drag) render(); } });
     return track;
   }
 
@@ -1712,6 +1723,7 @@ export function mountAnalogConsole(controller, opts = {}) {
 
   function setViewMode(mode) {
     const isCon = mode === 'console';
+    if (!isCon) finishHostDrags();
     document.body.classList.toggle('console-mode', isCon);
     btnCreature.classList.toggle('active', !isCon);
     btnConsole.classList.toggle('active', isCon);
@@ -1773,6 +1785,7 @@ export function mountAnalogConsole(controller, opts = {}) {
     const b = el('button', 'ac-tab-btn' + (t.id === activeTab ? ' active' : ''), t.label);
     b.type = 'button';
     b.addEventListener('click', () => {
+      if (activeTab !== t.id) finishHostDrags();
       activeTab = t.id;
       Object.keys(tabButtons).forEach((k) => {
         tabButtons[k].classList.toggle('active', k === activeTab);

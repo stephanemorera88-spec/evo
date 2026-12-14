@@ -24,6 +24,9 @@ async function createJuceHostAdapter() {
 
   // Capture once, before reading any state. A recalled project gets a new document.
   const revision = await bind('getRevision', async () => 0)();
+  const isStandalone = window.__JUCE__?.initialisationData?.isStandalone?.[0] === true;
+  const beginGesture = bind('beginHostGesture', null);
+  const endGesture = bind('endHostGesture', null);
   const applyEditsNative = bind('applyEdits', async (writes) => (Array.isArray(writes) ? writes.length : 0));
   const getPatchNative = bind('getPatch', async () => null);
   const getSessionNative = bind('getSession', async () => null);
@@ -39,6 +42,9 @@ async function createJuceHostAdapter() {
   };
 
   return {
+    get isStandalone() { return isStandalone; },
+    beginHostGesture: (index) => beginGesture?.(index, revision),
+    endHostGesture: (index) => endGesture?.(index, revision),
     applyEdits: (writes, rack, patchJson, sessionJson) =>
       applyEditsNative(writes, rack, patchJson, sessionJson, revision),
     getPatch: async () => fromBase64(await getPatchNative()),
@@ -291,6 +297,8 @@ async function boot() {
 
   window.addEventListener('keydown', (e) => {
     if (apiModal.open) return;
+    // Leave transport keys alone before awaken() can start an audition.
+    if (e.code === 'Space' && !host.isStandalone) return;
 
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
@@ -307,20 +315,9 @@ async function boot() {
       return;
     }
 
-    controller.awaken();
-
-    if (consoleUi && consoleUi.isConsoleActive()) {
-      const tag = e.target && e.target.tagName ? e.target.tagName.toUpperCase() : '';
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      if (e.code === 'Space' && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        e.preventDefault();
-        if (!heldKeys.has('space_c2')) {
-          heldKeys.add('space_c2');
-          controller.triggerVoice('key_space_c2', 36 + (controller.octaveShift + 1) * 12, 0.88);
-        }
-      }
-      return;
-    }
+    controller.awaken(e.code === 'Space');
+    const inConsole = consoleUi?.isConsoleActive();
+    if (inConsole && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target?.tagName)) return;
 
     if (document.activeElement === promptInput || document.activeElement === creatureSelect) {
       if (e.key === 'Escape') {
@@ -339,6 +336,7 @@ async function boot() {
       return;
     }
 
+    if (inConsole) return;
     const k = e.key.toLowerCase();
     if (controller.qwertyPianoMode && !e.metaKey && !e.ctrlKey && !e.altKey) {
       if (k === 'z') {

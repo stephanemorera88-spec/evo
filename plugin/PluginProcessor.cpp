@@ -52,6 +52,30 @@ float EvoProcessor::hostParamValue (int slot) const
     return hostParams[(size_t) slot]->get();
 }
 
+bool EvoProcessor::beginHostGesture (int coreIndex)
+{
+    const int slot = hostSlotForCoreIndex (coreIndex);
+    if (slot < 0 || openGestures[(size_t) slot]) return false;
+    openGestures[(size_t) slot] = true;
+    hostParams[(size_t) slot]->beginChangeGesture();
+    return true;
+}
+
+bool EvoProcessor::endHostGesture (int coreIndex)
+{
+    const int slot = hostSlotForCoreIndex (coreIndex);
+    if (slot < 0 || ! openGestures[(size_t) slot]) return false;
+    openGestures[(size_t) slot] = false;
+    hostParams[(size_t) slot]->endChangeGesture();
+    return true;
+}
+
+void EvoProcessor::endAllHostGestures()
+{
+    for (int slot = 0; slot < kNumHostParams; ++slot)
+        if (openGestures[(size_t) slot]) endHostGesture (coreIndexForHostSlot (slot));
+}
+
 void EvoProcessor::notifyHostParam (int coreIndex, float value, bool gesture)
 {
     const int slot = hostSlotForCoreIndex (coreIndex);
@@ -60,9 +84,11 @@ void EvoProcessor::notifyHostParam (int coreIndex, float value, bool gesture)
     const float clamped = std::clamp (value, 0.0f, 1.0f);
     if (std::abs (p->get() - clamped) > 1e-5f)
     {
-        if (gesture) p->beginChangeGesture();
+        // Recall passes false and never touches the editor's gesture state.
+        const bool singleEdit = gesture && ! openGestures[(size_t) slot];
+        if (singleEdit) p->beginChangeGesture();
         p->setValueNotifyingHost (p->convertTo0to1 (clamped));
-        if (gesture) p->endChangeGesture();
+        if (singleEdit) p->endChangeGesture();
     }
 }
 
