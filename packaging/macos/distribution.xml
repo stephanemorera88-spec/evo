@@ -12,10 +12,15 @@
     </volume-check>
 
     <choices-outline>
+        <line choice="com.evoix.evo.choice.assets"/>
         <line choice="com.evoix.evo.choice.app"/>
         <line choice="com.evoix.evo.choice.vst3"/>
         <line choice="com.evoix.evo.choice.au"/>
     </choices-outline>
+
+    <choice id="com.evoix.evo.choice.assets" visible="false" selected="true" title="EVO web assets">
+        <pkg-ref id="com.evoix.evo.pkg.assets"/>
+    </choice>
 
     <choice
         id="com.evoix.evo.choice.app"
@@ -44,6 +49,7 @@
         <pkg-ref id="com.evoix.evo.pkg.au"/>
     </choice>
 
+    <pkg-ref id="com.evoix.evo.pkg.assets" version="0.0.1" onConclusion="none">EVO-Assets.pkg</pkg-ref>
     <pkg-ref id="com.evoix.evo.pkg.app" version="0.0.1" onConclusion="none">EVO-Standalone.pkg</pkg-ref>
     <pkg-ref id="com.evoix.evo.pkg.vst3" version="0.0.1" onConclusion="none">EVO-VST3.pkg</pkg-ref>
     <pkg-ref id="com.evoix.evo.pkg.au" version="0.0.1" onConclusion="none">EVO-AU.pkg</pkg-ref>
