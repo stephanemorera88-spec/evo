@@ -1,7 +1,5 @@
 #include "PluginEditor.h"
 #include "PageLog.h"
-#include "BinaryData.h"
-#include "WebAssetTable.h"
 
 namespace
 {
@@ -16,6 +14,7 @@ bool validGesture (const juce::Array<juce::var>& args, unsigned revision)
 
 EvoEditor::EvoEditor (EvoProcessor& p)
     : AudioProcessorEditor (&p), proc (p), pageRevision (p.stateRevision()),
+      assets (EVO_ASSET_VERSION),
       web (juce::WebBrowserComponent::Options{}
                .withNativeIntegrationEnabled()
                .withInitialisationData ("isStandalone", p.wrapperType == juce::AudioProcessor::wrapperType_Standalone)
@@ -145,16 +144,5 @@ void EvoEditor::noteEvent (const juce::Array<juce::var>& args, juce::WebBrowserC
 
 std::optional<juce::WebBrowserComponent::Resource> EvoEditor::getResource (const juce::String& url)
 {
-    const auto rawPath = url == "/" ? juce::String ("index.html") : url.fromFirstOccurrenceOf ("/", false, false);
-    const auto path = rawPath.upToFirstOccurrenceOf ("?", false, false).upToFirstOccurrenceOf ("#", false, false);
-    for (const auto& asset : kEvoWebAssets)
-    {
-        if (path == asset.urlPath)
-        {
-            std::vector<std::byte> v ((size_t) asset.size);
-            std::memcpy (v.data(), asset.data, (size_t) asset.size);
-            return juce::WebBrowserComponent::Resource { std::move (v), juce::String (asset.mime) };
-        }
-    }
-    return std::nullopt;
+    return assets.getResource (url);
 }

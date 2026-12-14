@@ -50,16 +50,21 @@ test("static web/index.html is a clean shell loading analog-console.css and app.
   }
 });
 
-test("CMakeLists.txt and PluginEditor.cpp wire web/manifest.txt and creatures/* generically via generated table", () => {
+test("CMakeLists.txt and PluginEditor.cpp wire web/manifest.txt and creatures/* via the file-backed resource provider", () => {
   const cmake = readFileSync(new URL("CMakeLists.txt", REPO), "utf8");
   const manifest = readFileSync(new URL("web/manifest.txt", REPO), "utf8");
   const editor = readFileSync(new URL("plugin/PluginEditor.cpp", REPO), "utf8");
   assert.ok(cmake.includes("web/manifest.txt"), "CMakeLists.txt must read web/manifest.txt");
   assert.ok(cmake.includes("CMAKE_CONFIGURE_DEPENDS"), "CMakeLists.txt must reconfigure when web/manifest.txt changes");
-  assert.ok(cmake.includes("WebAssetTable.h"), "CMakeLists.txt must generate WebAssetTable.h");
+  assert.doesNotMatch(cmake, /juce_add_binary_data|WebAssetTable|EvoWebAssets/);
+  assert.match(cmake, /EVO_BUNDLE_LOCAL_ASSETS/);
+  assert.match(cmake, /EVO_ASSET_VERSION="\$\{PROJECT_VERSION\}"/);
+  assert.match(cmake, /Contents\/Resources\/web/);
   assert.ok(manifest.includes("web/signals.mjs|web/signals.mjs|text/javascript"), "web/manifest.txt must include web/signals.mjs");
   assert.ok(manifest.includes("creatures/glass/creature.js|creatures/glass/creature.js|text/javascript"), "web/manifest.txt must include creature assets");
-  assert.ok(editor.includes("WebAssetTable.h") && editor.includes("kEvoWebAssets"), "PluginEditor.cpp must serve resources from kEvoWebAssets");
+  assert.ok(editor.includes("assets.getResource (url)"));
+  const assets = readFileSync(new URL("plugin/WebAssets.h", REPO), "utf8");
+  assert.ok(assets.includes("manifest.txt") && assets.includes("loadFileAsData"));
 });
 
 test("collectManifest crawls static web/index.html -> web/app.mjs -> page-controller & analog-console -> lang/* cleanly", () => {

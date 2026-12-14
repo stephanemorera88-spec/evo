@@ -1,7 +1,7 @@
 // After the macOS Release Standalone build, from the repo root:
 // clang++ -std=c++20 -O2 -DNDEBUG -DJUCE_GLOBAL_MODULE_SETTINGS_INCLUDED=1 -DJUCE_STANDALONE_APPLICATION=1 \
 //   -DJUCE_WEB_BROWSER=1 -DJUCE_USE_CURL=0 -Ivendor/JUCE/modules -Iplugin -Idsp plugin/test/held_midi.cpp \
-//   build-preview/EVO_artefacts/Release/libEVO_SharedCode.a build-preview/libEvoWebAssets.a \
+//   build-preview/EVO_artefacts/Release/libEVO_SharedCode.a \
 //   -framework CoreAudioKit -framework DiscRecording -framework WebKit -framework Metal -framework MetalKit \
 //   -framework CoreAudio -framework CoreMIDI -framework QuartzCore -framework AudioToolbox -framework Cocoa \
 //   -framework Foundation -framework IOKit -framework Security -framework Accelerate -o build-preview/held_midi
