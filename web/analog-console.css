@@ -1,4 +1,4 @@
-/* Analog Console view — Direction C Dark Gunmetal Brushed Stainless Steel & Blender 3D Hardware Kit.
+/* Analog Console view — Direction C Satin Silver Brushed Stainless Steel & Blender 3D Hardware Kit.
  * Scoped to console ids/classes; frames live #glCanvas inside the center porthole on SYNTH tab
  * and restores full-viewport #glCanvas in Creature view. */
 
@@ -8,9 +8,15 @@
   --console-accent-hot: #E8F1FF;
   --console-accent-glow: rgba(45, 91, 255, 0.82);
 
-  /* Single 1-line toggle for Filter & LFO scope curve tint (flip to e.g. #22D3EE for cyan) */
-  --console-scope-accent: #2D5BFF;
+  /* Independent filter and modulator trace tint */
+  --console-scope-accent: #16BBD9;
 
+  --ac-aluminium:
+    repeating-linear-gradient(0deg, #fff1 0 0.5px, #00000006 0.5px 1px),
+    linear-gradient(115deg, #fff2, transparent 30%, #fff3 54%, transparent 82%),
+    linear-gradient(#d3d5d9, #aeafb4 56%, #909297);
+  --ac-chamfer: inset 0 1px #ffffffe6, inset 1px 0 #ffffff52, inset -1px -1px #45464b,
+    0 0 0 1px #17181bc9, 0 2px 3px #000b;
   --ac-bg-chassis: #060709;
   --ac-bg-panel: #0a0c10;
   --ac-bg-card: #282c33;
@@ -26,10 +32,10 @@
 
   /* Default porthole geometry for 1120x700 (dynamically synced by ResizeObserver) */
   --porthole-cx: 560px;
-  --porthole-cy: 222px;
-  --porthole-ring-sz: 294px;
-  --porthole-canvas-sz: 246px;
-  --porthole-clip-r: 100px;
+  --porthole-cy: 239px;
+  --porthole-ring-sz: 279px;
+  --porthole-canvas-sz: 273px;
+  --porthole-clip-r: 112px;
 }
 
 /* Floating Mode Switch in Creature view (hidden in Console view where header docks CREATURE/CONSOLE) */
@@ -126,7 +132,7 @@ body.console-mode.console-porthole-hidden #glCanvas {
   pointer-events: none !important;
 }
 
-/* Raytraced 3D Porthole Bezel Ring & Engraved Plaques layered cleanly above #glCanvas rim */
+/* Machined Porthole Bezel Ring & Engraved Plaques layered cleanly above #glCanvas rim */
 #acPortholeBezel {
   position: fixed;
   left: calc(var(--porthole-cx) - var(--porthole-ring-sz) * 0.5);
@@ -148,33 +154,50 @@ body.console-mode:not(.console-porthole-hidden) #acPortholeBezel {
   background-image: url('./assets/console/porthole_ring.webp');
   background-repeat: no-repeat;
   background-size: 100% 100%;
-  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.72));
+  filter: drop-shadow(0 2.5px 1.5px #000b) drop-shadow(0 5px 5px #0004);
 }
 
-/* Exact measured plaque centers on porthole_ring.webp (y=57.5/512 = 11.23% top, y=448.5/512 = 87.60% bot) */
+/* The glass ends underneath the inner lip. Neither reflection receives touches. */
+#acPortholeBezel::before,
+#acPortholeBezel::after {
+  content: '';
+  position: absolute;
+  inset: 10%;
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+#acPortholeBezel::before {
+  background:
+    radial-gradient(ellipse 68% 40% at 44% 42%, transparent 63%, #b8d4ff14 72%, #fffa 75%, transparent 78%),
+    radial-gradient(ellipse 70% 42% at 41% 46%, transparent 68%, #e5f4ff32 77%, #fffd 79%, transparent 81%);
+  mask-image: radial-gradient(ellipse 38% 25% at 28% 19%, #000, transparent);
+  transform: rotate(-7deg);
+}
+
+#acPortholeBezel::after {
+  box-shadow: inset 0 2px 4px 2px #02040acf, inset 0 0 14px 2px #030509ad;
+  background: radial-gradient(ellipse 42% 13% at 38% 14%, #deedff38, transparent),
+    radial-gradient(ellipse 24% 6% at 62% 95%, #c9e8ff29, transparent);
+}
+
 .porthole-plaque-txt {
   position: absolute;
   left: 50%;
   transform: translate(-50%, -50%);
-  z-index: 2;
-  font-family: var(--ac-font);
-  font-size: 6.1px;
-  font-weight: 900;
-  letter-spacing: 0.08em;
-  line-height: 1;
-  color: #14171c;
-  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.52);
+  padding: 0 5px;
+  border-radius: 1px;
+  background: var(--ac-aluminium);
+  box-shadow: var(--ac-chamfer);
+  font: 800 6.8px/11px var(--ac-font);
+  letter-spacing: 0.1em;
+  color: #111419;
+  text-shadow: 0 0.5px #fffd;
   white-space: nowrap;
-  pointer-events: none;
 }
 
-.porthole-plaque-txt.top {
-  top: 11.23%;
-}
-
-.porthole-plaque-txt.bot {
-  top: 87.60%;
-}
+.porthole-plaque-txt.top { top: 5.95%; }
+.porthole-plaque-txt.bot { top: 94.05%; }
 
 /* Main Analog Console Shell */
 #analogConsole {
@@ -196,7 +219,7 @@ body.console-mode #analogConsole {
   display: flex;
 }
 
-/* Machined Dark Gunmetal Stainless Rack Ears */
+/* Machined Satin Silver Stainless Rack Ears */
 .ac-rack-ear {
   width: 15px;
   flex: 0 0 15px;
@@ -264,15 +287,9 @@ body.console-mode #analogConsole {
   z-index: 3;
 }
 
-/* Subtle Dark Carbon / Machined Header & Keybed Trim */
+/* Satin trim across the top rail and keybed */
 .carbon-trim {
-  background-color: #16181c;
-  background-image:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0%, rgba(0, 0, 0, 0.28) 100%),
-    linear-gradient(45deg, #1d2025 25%, transparent 25%, transparent 75%, #1d2025 75%, #1d2025),
-    linear-gradient(45deg, #24282e 25%, #111317 25%, #111317 75%, #24282e 75%, #24282e);
-  background-size: 100% 100%, 6px 6px, 6px 6px;
-  background-position: 0 0, 0 0, 3px 3px;
+  background: linear-gradient(#18192119, #04050b70), url('./assets/console/steel_plate_base.webp') center / cover;
 }
 
 /* Top Hardware Header Bar (locked 38px) */
@@ -294,8 +311,8 @@ body.console-mode #analogConsole {
   gap: 6px;
   padding: 3px 9px;
   border-radius: 2.5px;
-  background: linear-gradient(180deg, #747a84 0%, #585d66 52%, #444850 100%);
-  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.88), inset 0 1px 0 rgba(255, 255, 255, 0.48), inset 0 -1px 0 rgba(0, 0, 0, 0.65);
+  background: var(--ac-aluminium);
+  box-shadow: var(--ac-chamfer);
   flex-shrink: 0;
 }
 
@@ -334,7 +351,7 @@ body.console-mode #analogConsole {
   padding: 0 8px 0 16px;
   color: #cfd5df;
   font-family: var(--ac-font);
-  font-size: 7.3px;
+  font-size: 7.8px;
   font-weight: 800;
   letter-spacing: 0.09em;
   text-transform: uppercase;
@@ -402,9 +419,29 @@ body.console-mode #analogConsole {
   font-size: 8px;
   letter-spacing: 0.11em;
   background-image: var(--cap-morph, url('./assets/console/morph_lit.webp'));
-  color: #f4f8ff;
-  text-shadow: 0 0 6px rgba(45, 91, 255, 0.52), 0 1px 2px rgba(0, 0, 0, 0.95);
+  color: #101217;
+  text-shadow: 0 0.5px #fffc;
   flex-shrink: 0;
+}
+
+.q-hd .hw-btn.sm:not(.lit, .active, .armed),
+.ac-btn.mini:not(.lit, .active) {
+  background: var(--ac-aluminium);
+  box-shadow: var(--ac-chamfer);
+  border-radius: 2px;
+  color: #11141a;
+  text-shadow: 0 0.5px #fffc;
+}
+
+.q-hd .hw-btn.sm:not(.lit, .active, .armed)::before,
+.ac-btn.mini:not(.lit, .active)::before {
+  content: '';
+  position: absolute;
+  left: 5px;
+  width: 5px;
+  height: 2px;
+  background: #1c1e23;
+  box-shadow: 0 0.5px #fff9, inset 0 1px #000;
 }
 
 .tabs-well,
@@ -435,9 +472,11 @@ body.console-mode #analogConsole {
   font-size: 7px;
   font-weight: 800;
   letter-spacing: 0.12em;
-  color: #aeb5c0;
-  text-transform: uppercase;
-  text-shadow: 0 1px 2px #000;
+  padding: 2px 4px;
+  background: var(--ac-aluminium);
+  box-shadow: var(--ac-chamfer);
+  color: #16171c;
+  text-shadow: 0 0.5px #fffb;
 }
 
 /* Recessed Glass Display Wells with #2D5BFF Ambient Metal Spill */
@@ -446,7 +485,7 @@ body.console-mode #analogConsole {
 .ac-readout-pill {
   position: relative;
   overflow: hidden;
-  background: linear-gradient(180deg, #040814 0%, #02040b 100%);
+  background: linear-gradient(165deg, #192332, #050c16 52%, #070e1a);
   border-radius: 3px;
   border-top: 1.5px solid #12151a;
   border-left: 1.5px solid #171a20;
@@ -476,19 +515,20 @@ body.console-mode #analogConsole {
 
 .disp-well.scope-glow,
 .ac-scope-well {
-  box-shadow:
-    inset 0 4px 12px rgba(0, 0, 0, 0.98),
-    inset 0 0 18px rgba(45, 91, 255, 0.15),
-    0 0 10px rgba(45, 91, 255, 0.16),
-    0 1px 2px rgba(0, 0, 0, 0.75);
+  background: radial-gradient(ellipse at 40% 44%, #13253b, #070e19 68%, #02050c);
+  box-shadow: inset 0 3px 7px 1px #000, 0 1px 0 #ffffff45, 0 -1px 1px #14151a;
+}
+
+.disp-well.scope-glow::before,
+.ac-scope-well::before {
+  inset: 0;
+  height: 100%;
+  background: linear-gradient(136deg, #ffffff0a, #e4f4ff20 36%, transparent 36.5%);
+  box-shadow: inset 0 2px 4px #000b;
 }
 
 .disp-well.ac-scope-accent {
-  box-shadow:
-    inset 0 4px 12px rgba(0, 0, 0, 0.98),
-    inset 0 0 18px color-mix(in srgb, var(--console-scope-accent) 18%, transparent),
-    0 0 10px color-mix(in srgb, var(--console-scope-accent) 20%, transparent),
-    0 1px 2px rgba(0, 0, 0, 0.75);
+  border-bottom-color: color-mix(in srgb, var(--console-scope-accent) 22%, #ccc);
 }
 
 .ac-scope-well canvas,
@@ -530,8 +570,7 @@ body.console-mode #analogConsole {
 .ac-select {
   appearance: none;
   -webkit-appearance: none;
-  background: linear-gradient(180deg, #040814 0%, #02040b 100%);
-  color: #d8e6ff;
+  color: #b9deff;
   text-shadow: 0 0 7px rgba(45, 91, 255, 0.72);
   border-top: 1.5px solid #12151a;
   border-left: 1.5px solid #171a20;
@@ -546,13 +585,15 @@ body.console-mode #analogConsole {
   cursor: pointer;
   outline: none;
   box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.96), 0 0 6px rgba(45, 91, 255, 0.10);
+  background-color: #09121f;
   background-image:
     linear-gradient(45deg, transparent 50%, #5E8BFF 50%),
-    linear-gradient(135deg, #5E8BFF 50%, transparent 50%);
+    linear-gradient(135deg, #5E8BFF 50%, transparent 50%),
+    linear-gradient(165deg, #192332, #050c16 52%, #070e1a);
   background-position:
     calc(100% - 8px) 52%,
-    calc(100% - 4.5px) 52%;
-  background-size: 3.5px 3.5px, 3.5px 3.5px;
+    calc(100% - 4.5px) 52%, center;
+  background-size: 3.5px 3.5px, 3.5px 3.5px, cover;
   background-repeat: no-repeat;
   max-width: 100%;
   min-width: 0;
@@ -581,10 +622,11 @@ body.console-mode #analogConsole {
   flex: 1 1 auto;
   min-height: 0;
   overflow: hidden;
-  padding: 6px 7px 6px;
+  padding: 6px 7px;
   display: flex;
   flex-direction: column;
-  background: #060709;
+  background: linear-gradient(#76777d, #45474d 55%, #27282e);
+  box-shadow: inset 0 2px 4px #000b;
 }
 
 .ac-tab-pane {
@@ -600,20 +642,18 @@ body.console-mode #analogConsole {
   gap: 6px;
 }
 
-/* Dark Gunmetal Brushed Stainless Steel Plates */
+/* Satin Silver Brushed Stainless Steel Plates */
 .steel-plate,
 .ac-card {
   position: relative;
   background-color: #383c43;
   background-image: url('./assets/console/steel_plate_base.webp');
   background-size: 100% 100%;
-  border-radius: 3px;
+  border-radius: 5px;
   box-shadow:
-    inset 0 1px 0 rgba(225, 235, 250, 0.34),
-    inset 1px 0 0 rgba(210, 220, 235, 0.20),
-    inset -1px 0 0 rgba(8, 10, 13, 0.85),
-    inset 0 -1.5px 0 rgba(6, 8, 11, 0.92),
-    0 4px 12px rgba(0, 0, 0, 0.92);
+    inset 0 1px #ffffff82, inset 1px 0 #ffffff42,
+    inset -1px -1px #07090cbb, inset 0 0 0 2px #fff1,
+    0 0 0 1.5px #121317, 0 1px 0 2px #ffffff3d, 0 2px 4px #000b;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -645,17 +685,16 @@ body.console-mode #analogConsole {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 2px 6px;
+  padding: 2px 5px;
   border-radius: 2px;
-  background: linear-gradient(180deg, #5c626c 0%, #3d424a 100%);
-  border-top: 1px solid rgba(255, 255, 255, 0.38);
-  border-bottom: 1px solid #14161a;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.85), inset 0 0 0 0.5px rgba(0, 0, 0, 0.5);
-  font-size: 7.6px;
+  background: var(--ac-aluminium);
+  border: none;
+  box-shadow: var(--ac-chamfer);
+  font-size: 8px;
   font-weight: 900;
-  letter-spacing: 0.14em;
-  color: #eef2f8;
-  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.85);
+  letter-spacing: 0.12em;
+  color: #12151b;
+  text-shadow: 0 0.5px #fffd;
   white-space: nowrap;
   flex-shrink: 0;
 }
@@ -663,8 +702,7 @@ body.console-mode #analogConsole {
 .zone-pill.sm {
   font-size: 6.7px;
   padding: 1.5px 4.5px;
-  letter-spacing: 0.10em;
-  color: #d8dee8;
+  letter-spacing: 0.1em;
 }
 
 .zone-pill.interactive {
@@ -696,7 +734,7 @@ body.console-mode #analogConsole {
 
 .q-title,
 .ac-card-title {
-  font-size: 7.9px;
+  font-size: 8.3px;
   font-weight: 800;
   letter-spacing: 0.13em;
   text-transform: uppercase;
@@ -705,12 +743,19 @@ body.console-mode #analogConsole {
   white-space: nowrap;
 }
 
+.center-hd .q-title,
+#plateWings .q-title,
+#plateCrown .q-title {
+  color: #101218;
+  text-shadow: 0 0.5px #fffb;
+}
+
 .q-groove {
   flex: 1;
   height: 2px;
   min-width: 8px;
-  background: rgba(8, 10, 13, 0.78);
-  border-bottom: 1px solid rgba(220, 230, 245, 0.22);
+  background: #15171bb3;
+  border-bottom: 1px solid #ffffff80;
 }
 
 .q-bd,
@@ -749,15 +794,15 @@ body.console-mode #analogConsole {
   align-items: center;
   padding: 2.5px 5px;
   border-radius: 3px;
-  background: rgba(8, 10, 14, 0.30);
+  background: rgba(8, 10, 14, 0.39);
   border: 1px solid transparent;
   box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.68), 0 1px 0 rgba(220, 230, 245, 0.15);
   cursor: pointer;
 }
 
 .v-ribbon.sel {
-  background: rgba(14, 22, 42, 0.40);
-  border-color: rgba(75, 120, 255, 0.55);
+  background: rgba(14, 22, 42, 0.48);
+  border-color: #91c3ff;
   box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.72), 0 0 10px rgba(45, 91, 255, 0.22);
 }
 
@@ -881,6 +926,7 @@ body.console-mode #analogConsole {
 }
 
 .ac-knob-sprite {
+  flex: none;
   position: relative;
   z-index: 2;
   background-image: url('./assets/console/small_knob_atlas64.webp');
@@ -903,11 +949,11 @@ body.console-mode #analogConsole {
 }
 
 .ac-knob-label {
-  font-size: 6.8px;
+  font-size: 7.4px;
   font-weight: 800;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: #cfd5df;
+  color: #e0e4e9;
   text-shadow: 0 -1px 1px rgba(0, 0, 0, 0.92);
   line-height: 1.1;
   text-align: center;
@@ -926,7 +972,7 @@ body.console-mode #analogConsole {
   font-weight: 700;
   letter-spacing: 0.09em;
   text-transform: uppercase;
-  color: #939ca9;
+  color: #cad1dc;
   text-shadow: 0 -1px 1px rgba(0, 0, 0, 0.9);
   line-height: 1;
   white-space: nowrap;
@@ -985,8 +1031,8 @@ body.console-mode #analogConsole {
 }
 
 .porthole-aperture {
-  width: 200px;
-  height: 200px;
+  width: 77%;
+  height: 77%;
   border-radius: 50%;
   background: radial-gradient(circle at 50% 50%, #050812 0%, #020306 100%);
   box-shadow: inset 0 4px 16px rgba(0, 0, 0, 0.98);
@@ -1087,7 +1133,7 @@ body.console-mode #analogConsole {
   gap: 2px;
   width: 100%;
   padding: 2.5px 3px;
-  background: rgba(6, 8, 11, 0.54);
+  background: rgba(6, 8, 11, 0.22);
   border-radius: 3px;
   box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.84), 0 1px 0 rgba(220, 230, 245, 0.16);
 }
@@ -1096,7 +1142,7 @@ body.console-mode #analogConsole {
   appearance: none;
   border: none;
   height: 22px;
-  padding: 0 0 3px 0;
+  padding: 0 0 5px 0;
   background-color: transparent;
   background-image: url('./assets/console/mod_off.webp');
   background-size: 100% 100%;
@@ -1107,21 +1153,20 @@ body.console-mode #analogConsole {
   font-family: var(--ac-font);
   font-size: 6.4px;
   font-weight: 800;
-  color: #c8cfd9;
+  color: #101217;
   line-height: 1;
-  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.95);
+  text-shadow: 0 0.5px #fffb;
   cursor: pointer;
   touch-action: none;
 }
 
 .mod-cap-3d:hover {
-  color: #ffffff;
+  filter: brightness(1.15);
 }
 
 .mod-cap-3d.active {
   background-image: url('./assets/console/mod_lit.webp');
-  color: #ffffff;
-  text-shadow: 0 0 5px var(--console-accent), 0 1px 1px #000;
+  filter: drop-shadow(0 0 2px var(--console-accent));
 }
 
 .k-row,
@@ -1185,7 +1230,10 @@ body.console-mode #analogConsole {
 .ac-key-white {
   position: relative;
   flex: 1 1 0;
-  background: linear-gradient(180deg, #b8bec7 0%, #969ca6 78%, #767c86 100%);
+  background:
+    repeating-linear-gradient(0deg, #fff1 0 0.5px, transparent 0.5px 1px),
+    linear-gradient(#a7aab2, #dddfe6 22%, #c7c9cf 86%, #b2b4bb 95%, #eee);
+  border-left: 1px solid #fff9;
   border-right: 1px solid #1e2126;
   border-bottom: 2.5px solid #4a4f57;
   border-radius: 0 0 2px 2px;
@@ -1236,12 +1284,12 @@ body.console-mode #analogConsole {
   position: absolute;
   top: 1px;
   height: 58%;
-  background: linear-gradient(180deg, #32363d 0%, #17191e 72%, #0a0c0f 100%);
+  background: linear-gradient(#35373c, #1a1b20 70%, #35373c 79%, #07080b 84%);
   border: 1px solid #040507;
   border-radius: 0 0 2px 2px;
   z-index: 3;
   cursor: pointer;
-  box-shadow: 2px 4px 5px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.26);
+  box-shadow: 1px 2px 3px #000b, inset 1px 1px #ffffff48, inset -1px 0 #ffffff26;
 }
 
 .ac-key-black:hover {
@@ -2019,7 +2067,7 @@ body.ac-mod-dragging .ac-knob-wrap.mod-drop-hover::after {
   max-width: 244px;
   height: 24px;
   margin: 0 2px;
-  background: linear-gradient(180deg, #040814 0%, #02040b 100%);
+  background: linear-gradient(165deg, #192332, #050c16 52%, #070e1a);
   border-radius: 3px;
   border-top: 1.5px solid #12151a;
   border-left: 1.5px solid #171a20;

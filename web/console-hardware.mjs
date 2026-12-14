@@ -1,6 +1,6 @@
 // Direction C Stainless Console 3D hardware primitives:
 // 64-frame WebP knob sprite atlases, skewed 7-segment #2D5BFF LED readouts,
-// pooled dark gunmetal steel plates, 3-sliced hardware button caps, scope glow
+// pooled satin stainless plates, 3-sliced hardware button caps, scope glow
 // curves (with --console-scope-accent), and live #glCanvas porthole geometry sync.
 
 export const EB = '#2D5BFF';
@@ -42,11 +42,11 @@ export function makePaletteFromRgb({ hex, r, g, b }) {
     r,
     g,
     b,
-    midR: mix(r, 255, 0.28),
-    midG: mix(g, 255, 0.30),
+    midR: mix(r, 255, 0.23),
+    midG: mix(g, 255, 0.48),
     midB: mix(b, 255, 0.35),
-    hotR: mix(r, 255, 0.86),
-    hotG: mix(g, 255, 0.89),
+    hotR: mix(r, 255, 0.52),
+    hotG: mix(g, 255, 0.94),
     hotB: mix(b, 255, 0.94),
   };
 }
@@ -62,20 +62,25 @@ export function getScopeAccentPalette() {
 }
 
 export function drawStainlessScopeGrid(ctx, w, h, pal = BLUE_PALETTE) {
-  ctx.strokeStyle = `rgba(${pal.r}, ${pal.g}, ${pal.b}, 0.14)`;
-  ctx.lineWidth = 1;
-  const cols = 12, rows = 4;
-  for (let i = 1; i < cols; i++) {
-    const x = Math.round((w * i) / cols) + 0.5;
-    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+  // Lay out the graticule in CSS pixels so the slim oscillator windows
+  // and the taller filter and modulator windows share the same pitch.
+  const ink = `${pal.midR}, ${pal.midG}, ${pal.midB}`;
+  for (const major of [false, true]) {
+    ctx.beginPath();
+    for (let x = 4; x < w; x += 4) {
+      if ((x % 20 === 0) !== major) continue;
+      ctx.moveTo(x, 0); ctx.lineTo(x, h);
+    }
+    for (let y = 4; y < h; y += 4) {
+      if ((y % 20 === 0) !== major) continue;
+      ctx.moveTo(0, y); ctx.lineTo(w, y);
+    }
+    ctx.lineWidth = 0.5;
+    ctx.strokeStyle = `rgba(${ink}, ${major ? 0.23 : 0.065})`;
+    ctx.stroke();
   }
-  for (let j = 1; j < rows; j++) {
-    const y = Math.round((h * j) / rows) + 0.5;
-    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
-  }
-  ctx.strokeStyle = `rgba(${pal.midR}, ${pal.midG}, ${pal.midB}, 0.24)`;
-  const cy = Math.round(h * 0.5) + 0.5;
-  ctx.beginPath(); ctx.moveTo(0, cy); ctx.lineTo(w, cy); ctx.stroke();
+  ctx.strokeStyle = `rgba(${ink}, 0.36)`;
+  ctx.beginPath(); ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2); ctx.stroke();
 }
 
 export function strokeGlowingCurve(ctx, pts, { pal = BLUE_PALETTE, alpha = 1.0, width = 2.0, fillBottom = null } = {}) {
@@ -103,20 +108,21 @@ export function strokeGlowingCurve(ctx, pts, { pal = BLUE_PALETTE, alpha = 1.0, 
     if (i === 0) ctx.moveTo(pts[i][0], pts[i][1]);
     else ctx.lineTo(pts[i][0], pts[i][1]);
   }
-  ctx.strokeStyle = `rgba(${pal.r}, ${pal.g}, ${pal.b}, ${(0.64 * alpha).toFixed(3)})`;
-  ctx.lineWidth = width * 2.8;
+  ctx.strokeStyle = `rgba(${pal.r}, ${pal.g}, ${pal.b}, ${(0.24 * alpha).toFixed(3)})`;
+  ctx.lineWidth = width * 2.9;
   ctx.shadowColor = pal.hex;
   ctx.shadowBlur = 12;
   ctx.stroke();
 
-  ctx.shadowBlur = 5;
+  ctx.shadowColor = `rgb(${pal.midR}, ${pal.midG}, ${pal.midB})`;
+  ctx.shadowBlur = 7;
   ctx.strokeStyle = `rgba(${pal.midR}, ${pal.midG}, ${pal.midB}, ${(0.90 * alpha).toFixed(3)})`;
-  ctx.lineWidth = width * 1.4;
+  ctx.lineWidth = width * 1.05;
   ctx.stroke();
 
   ctx.shadowBlur = 0;
   ctx.strokeStyle = `rgba(${pal.hotR}, ${pal.hotG}, ${pal.hotB}, ${(0.96 * alpha).toFixed(3)})`;
-  ctx.lineWidth = width * 0.68;
+  ctx.lineWidth = width * 0.48;
   ctx.stroke();
   ctx.restore();
 }
@@ -172,15 +178,15 @@ export function sevenSegSvgMarkup(text, { h = 8.6, slots = 2 } = {}) {
       const d = bars[bIdx];
       if (active[bIdx] === 1) {
         glowLayer += `<path d="${d}" fill="${EB}" stroke="${EB_MID}" stroke-width="0.65" filter="url(#segBloom)"/>`;
-        coreLayer += `<path d="${d}" fill="${EB_HOT}"/>`;
+        coreLayer += `<path d="${d}" fill="#a9e5ff"/>`;
       } else {
-        coreLayer += `<path d="${d}" fill="rgba(70,110,255,0.06)"/>`;
+        coreLayer += `<path d="${d}" fill="rgba(78,148,230,0.16)"/>`;
       }
     }
     if (item.dot) {
       const cx = ox + w + t * 0.95, cy = oy + hh - t * 0.35;
       glowLayer += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${(t*0.60).toFixed(1)}" fill="${EB}" filter="url(#segBloom)"/>`;
-      coreLayer += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${(t*0.48).toFixed(1)}" fill="${EB_HOT}"/>`;
+      coreLayer += `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${(t*0.48).toFixed(1)}" fill="#a9e5ff"/>`;
       xCursor += pitch + h * 0.18;
     } else {
       xCursor += pitch;
@@ -254,9 +260,11 @@ export function syncPortholeGeometry(portholeStageEl) {
   if (!r || r.width < 40 || r.height < 40) return;
   const cx = r.left + r.width * 0.5;
   const cy = r.top + r.height * 0.5;
-  const ringSz = Math.round(r.width * 1.021);
-  const clipR = Math.round(ringSz * 0.34);
-  const canvasSz = Math.round(clipR * 2.46);
+  // The 640px bezel has a 310px outer radius and a 254.5px opening.
+  // Overdraw the inner lip by one CSS pixel to cover fractional positioning.
+  const ringSz = Math.round(Math.min(r.width, r.height) * 0.97);
+  const clipR = Math.ceil(ringSz * 254.5 / 640) + 1;
+  const canvasSz = Math.round(clipR * 2.44);
   const st = document.documentElement.style;
   st.setProperty('--porthole-cx', `${cx.toFixed(1)}px`);
   st.setProperty('--porthole-cy', `${cy.toFixed(1)}px`);
@@ -288,7 +296,7 @@ function sliceButtonCapUrl(img, targetW, targetH) {
   return cv.toDataURL('image/png');
 }
 
-function makePooledSteelUrl(baseImg, w, h, { ox = 0, oy = 0, poolX = 0.48, poolY = 0.30, poolBoost = 0.22, edgeDark = 0.35, seed = 1 } = {}) {
+function makePooledSteelUrl(baseImg, w, h, { ox = 0, oy = 0, poolX = 0.5, poolY = 0.14, poolBoost = 0.52, edgeDark = 0.35, seed = 1 } = {}) {
   const cv = document.createElement('canvas');
   cv.width = w;
   cv.height = h;
@@ -306,35 +314,23 @@ function makePooledSteelUrl(baseImg, w, h, { ox = 0, oy = 0, poolX = 0.48, poolY
   let s = (seed * 2654435761) >>> 0;
   const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
   for (let y = 0; y < h; y++) {
-    const rowGain = 1.0 + (rnd() - 0.5) * 0.16;
-    let streak = (rnd() - 0.5) * 14;
+    const row = (rnd() - 0.5) * 5;
+    const v = y / h;
+    const top = Math.exp(-(((v - poolY) / 0.55) ** 2));
+    let streak = 0;
     for (let x = 0; x < w; x++) {
-      streak = streak * 0.96 + (rnd() - 0.5) * 5.2;
+      streak = streak * 0.96 + (rnd() - 0.5) * 2.4;
       const idx = (y * w + x) * 4;
-      const baseLum = (d[idx] * 0.3 + d[idx + 1] * 0.59 + d[idx + 2] * 0.11) * 0.90 * rowGain + streak + 12;
-      const r = Math.max(36, Math.min(158, baseLum));
-      d[idx] = r;
-      d[idx + 1] = Math.min(162, r + 1.4);
-      d[idx + 2] = Math.min(168, r + 3.4);
+      const u = x / w;
+      const pool = Math.exp(-(((u - poolX) / 0.34) ** 2)) * top;
+      const edge = edgeDark * 38 * (2 * u - 1) ** 2;
+      const lum = 0.72 * d[idx] + 8 + top * 15 + pool * poolBoost * 100 - edge + row + streak;
+      d[idx] = lum;
+      d[idx + 1] = lum + 1;
+      d[idx + 2] = lum + 4;
     }
   }
   ctx.putImageData(imgData, 0, 0);
-
-  const gLight = ctx.createRadialGradient(w * poolX, h * poolY, w * 0.03, w * poolX, h * poolY, Math.max(w, h) * 0.56);
-  gLight.addColorStop(0, `rgba(210, 218, 230, ${poolBoost})`);
-  gLight.addColorStop(0.48, `rgba(165, 172, 184, ${(poolBoost * 0.34).toFixed(3)})`);
-  gLight.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  ctx.globalCompositeOperation = 'screen';
-  ctx.fillStyle = gLight;
-  ctx.fillRect(0, 0, w, h);
-
-  const gVig = ctx.createRadialGradient(w * 0.5, h * 0.38, Math.min(w, h) * 0.16, w * 0.5, h * 0.52, Math.max(w, h) * 0.74);
-  gVig.addColorStop(0, 'rgba(0, 0, 0, 0)');
-  gVig.addColorStop(1, `rgba(4, 5, 8, ${edgeDark})`);
-  ctx.globalCompositeOperation = 'multiply';
-  ctx.fillStyle = gVig;
-  ctx.fillRect(0, 0, w, h);
-  ctx.globalCompositeOperation = 'source-over';
   return cv.toDataURL('image/png');
 }
 
@@ -385,14 +381,14 @@ export function hydrateStainlessHardware(rootEl) {
   ]).then(([steelImg, off, lit, act, morph]) => {
     btnAssets = { off, lit, act, morph };
     const plateSpecs = [
-      ['earL', 30, 700, { ox: 0.05, oy: 0.10, poolX: 0.50, poolY: 0.30, poolBoost: 0.15, edgeDark: 0.36, seed: 11 }],
-      ['earR', 30, 700, { ox: 0.88, oy: 0.15, poolX: 0.50, poolY: 0.30, poolBoost: 0.15, edgeDark: 0.36, seed: 12 }],
-      ['plateWings', 520, 420, { ox: 0.08, oy: 0.06, poolX: 0.46, poolY: 0.28, poolBoost: 0.22, edgeDark: 0.34, seed: 21 }],
-      ['plateCore', 520, 260, { ox: 0.18, oy: 0.52, poolX: 0.48, poolY: 0.30, poolBoost: 0.20, edgeDark: 0.35, seed: 22 }],
-      ['plateCenter', 460, 620, { ox: 0.42, oy: 0.12, poolX: 0.50, poolY: 0.26, poolBoost: 0.24, edgeDark: 0.33, seed: 23 }],
-      ['plateCrown', 520, 340, { ox: 0.62, oy: 0.08, poolX: 0.52, poolY: 0.28, poolBoost: 0.22, edgeDark: 0.34, seed: 24 }],
-      ['plateHalo', 520, 350, { ox: 0.55, oy: 0.48, poolX: 0.52, poolY: 0.32, poolBoost: 0.20, edgeDark: 0.35, seed: 25 }],
-      ['plateFoot', 960, 110, { ox: 0.12, oy: 0.78, poolX: 0.46, poolY: 0.38, poolBoost: 0.18, edgeDark: 0.36, seed: 26 }],
+      ['earL', 30, 700, { ox: 0.05, poolBoost: 0.24, seed: 11 }],
+      ['earR', 30, 700, { ox: 0.88, poolBoost: 0.24, seed: 12 }],
+      ['plateWings', 756, 780, { ox: 0.08, poolX: 0.55, seed: 21 }],
+      ['plateCore', 756, 400, { ox: 0.18, oy: 0.94, poolBoost: 0.12, seed: 22 }],
+      ['plateCenter', 616, 1168, { ox: 0.5, poolBoost: 0.68, seed: 23 }],
+      ['plateCrown', 756, 566, { ox: 0.7, poolX: 0.42, seed: 24 }],
+      ['plateHalo', 756, 592, { ox: 0.55, oy: 0.96, poolBoost: 0.15, seed: 25 }],
+      ['plateFoot', 1080, 120, { oy: 1, poolBoost: 0.10, seed: 26 }],
     ];
     for (const [id, w, h, opts] of plateSpecs) {
       const node = rootEl.querySelector ? rootEl.querySelector(`#${id}`) : null;
