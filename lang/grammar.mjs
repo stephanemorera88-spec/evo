@@ -283,11 +283,20 @@ function slotOf(ctx, type, bus) {
 // Focus: what "more", "less", "it" and "again" refer to. Stored as a reference that resolves
 // against the patch at use time, because a slot index is only known after the insert lands.
 function setFocus(ctx, ref) { ctx.focus.param = ref; if (ref?.kind !== 'param' || ctx.focus.lastStep?.target !== ref.id) ctx.focus.lastStep = null; }
+// A preset can have both a direct LFO route and a macro-scaled copy.
+// Keep movement requests and their follow-ups on the audible route.
+function movementRow(patch, source, target) {
+  const matches = r => r.source === source && r.target === target && !r.bypass;
+  const direct = patch.matrix.findIndex(r => matches(r) && (!r.aux || r.aux === 'none'));
+  if (direct >= 0) return direct;
+  return patch.matrix.findIndex(r => matches(r) && !(/^macro[1-8]$/.test(r.aux) && patch[r.aux]?.value === 0));
+}
+
 function focusTarget(ctx) {
   const f = ctx.focus.param; if (!f) return null;
   if (f.kind === 'param') return { id: f.id };
   if (f.kind === 'fx') { const slot = slotOf(ctx, f.type, f.bus); return slot ? { id: `${slot}.${f.key}`, invert: !!f.invert } : null; }
-  if (f.kind === 'row') { const i = ctx.patch.matrix.findIndex((r) => r.source === f.source && r.target === f.target); return i >= 0 ? { id: `matrix[${i}].amount`, row: true } : null; }
+  if (f.kind === 'row') { const i = movementRow(ctx.patch, f.source, f.target); return i >= 0 ? { id: `matrix[${i}].amount`, row: true } : null; }
   if (f.kind === 'move') return { move: f.name };
   return null;
 }
@@ -416,21 +425,25 @@ function movementOps(ctx, lex, mv, lower) {
     for (const o of ['oscA', 'oscB']) if (getPath(patch, `${o}.on`) && getPath(patch, `${o}.route`) === 'direct') ops.push({ op: 'route', from: o, to: fm[1] });
     info.push(`${NICE(fm[1])} switched on as a 12 dB low pass so the LFO has something to move`);
   }
-  const pendingRows = (ctx.turn?.ops ?? []).filter((o) => o.op === 'modulate');
+  const pendingRows = (ctx.turn?.ops ?? []).filter((o) => o.op === 'modulate' || o.op === 'addRow');
   const rows = [...patch.matrix, ...pendingRows];
   let src = mv.lfo ?? rows.find((r) => r.target === target && /^lfo([1-9]|10)$/.test(r.source))?.source ?? null;
   if (!src) for (const l of ['lfo1', 'lfo2', 'lfo3', 'lfo4', 'lfo5', 'lfo6', 'lfo7', 'lfo8', 'lfo9', 'lfo10']) if (!rows.some((r) => r.source === l)) { src = l; break; }
   if (!src) return { ask: 'All ten LFOs are already in use. Which one should move it?' };
   const amt = { small: 0.12, normal: 0.25, big: 0.4 }[mv.size] ?? 0.25;
   const pend = pendingRows.find((o) => o.source === src && o.target === target);
-  const rowIdx = patch.matrix.findIndex((r) => r.source === src && r.target === target);
+  const rowIdx = movementRow(patch, src, target);
   if (mv.less) {
     if (rowIdx >= 0) ops.push({ op: 'nudge', target: `matrix[${rowIdx}].amount`, amount: -{ small: 0.05, normal: 0.1, big: 0.2 }[mv.size], unit: '' });
     else if (pend) pend.amount = Math.max(0.05, pend.amount - 0.1);
     else return { info: ['There is no movement on that to reduce yet'], ops: [] };
   } else if (pend) pend.amount = Math.max(pend.amount, amt);
   else if (rowIdx >= 0) { const cur = patch.matrix[rowIdx].amount; ops.push(cur < amt ? { op: 'set', target: `matrix[${rowIdx}].amount`, value: amt } : { op: 'nudge', target: `matrix[${rowIdx}].amount`, amount: 0.1, unit: '' }); }
-  else ops.push({ op: 'modulate', source: src, target, amount: amt });
+  else {
+    // 'modulate' would edit the first matching row, even if gated at zero.
+    const gated = patch.matrix.some(r => r.source === src && r.target === target);
+    ops.push({ op: gated ? 'addRow' : 'modulate', source: src, target, amount: amt });
+  }
   if (mv.div) { if (LFO_DIVS.includes(mv.div)) ops.push({ op: 'set', target: `${src}.sync`, value: 1 }, { op: 'set', target: `${src}.division`, value: mv.div }); else info.push(`${mv.div} is not an LFO rate in this build`); }
   ctx.focus.lfo = src; setFocus(ctx, { kind: 'row', source: src, target });
   return { ops, info };

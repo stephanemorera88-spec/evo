@@ -587,6 +587,8 @@ public:
             lfoChaos[l].reset (l + 1);
         }
         for (auto& w : analogWarmth) w.reset();
+        directCount = 0;
+        sustainDown = false; hasLastNote = false;
         resetArpState();
         prepared = true;
     }
@@ -679,15 +681,32 @@ public:
             arpNoteOn (note, vel);
             return;
         }
+        if (note < 0 || note > 127) return;
+        removeDirectKey (note); // a repeated pitch moves to the top
+        if (monoMode())
+            for (int i = 0; i < directCount; ++i) directKeys[i].suspended = true;
+        directKeys[directCount++] = { note, vel, false };
         triggerVoiceNoteOn (note, mapKeyboardNote (note), vel, Origin::direct);
     }
     void noteOff (int note)
     {
         if (base[idx (P::arp_on)] > 0.5f) arpNoteOff (note);
+        const bool wasLast = removeDirectKey (note);
+        if (wasLast && directCount > 0 && directKeys[directCount - 1].suspended)
+        {
+            // Reuse the still-gated voice in legato mode. A preset may have
+            // switched back to poly since this key displaced its predecessor.
+            if (! monoMode()) triggerVoiceNoteOff (note, Origin::direct);
+            auto& key = directKeys[directCount - 1];
+            key.suspended = false;
+            triggerVoiceNoteOn (key.note, mapKeyboardNote (key.note), key.vel, Origin::direct);
+            return;
+        }
         triggerVoiceNoteOff (note, Origin::direct);
     }
     void allNotesOff()
     {
+        directCount = 0;
         sustainDown = false; hasLastNote = false;
         for (int i = 0; i < kMaxVoices; ++i)
         {
@@ -746,11 +765,35 @@ private:
         return quantizeNoteToScale (transposed, keyRoot, scaleIdx);
     }
 
+    // Direct keys are tracked by raw MIDI pitch, independently of generated
+    // arp gates and scale quantisation. Only mono steals suspend a held key.
+    struct DirectKey { int note; float vel; bool suspended; };
+    DirectKey directKeys[128] {};
+    int directCount = 0;
+
+    bool removeDirectKey (int note) noexcept
+    {
+        for (int i = 0; i < directCount; ++i)
+        {
+            if (directKeys[i].note != note) continue;
+            --directCount;
+            for (int j = i; j < directCount; ++j) directKeys[j] = directKeys[j + 1];
+            return i == directCount;
+        }
+        return false;
+    }
+
+    bool monoMode() const noexcept
+    {
+        const int mode = (int) base[idx (P::voice_mode)];
+        return mode == E::voice_mode::mono || mode == E::voice_mode::legato;
+    }
+
     enum class Origin { direct, arp };
     void triggerVoiceNoteOn (int rawNote, int note, float vel, Origin origin)
     {
         const int mode = (int) base[idx (P::voice_mode)];
-        const bool isMono = mode == E::voice_mode::mono || mode == E::voice_mode::legato;
+        const bool isMono = monoMode();
         const bool isLegato = mode == E::voice_mode::legato;
         const int polyLimit = isMono ? 1 : std::clamp ((int) base[idx (P::voice_poly)], 1, kMaxVoices);
         const float portaMs = base[idx (P::voice_porta_time)];

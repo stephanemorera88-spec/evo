@@ -1155,3 +1155,183 @@ test('Stainless Console preset bar and category browser load presets live', asyn
     dom.restore();
   }
 });
+
+test('sculpt uses native preview and yields to an explicit held note', async () => {
+  const env = createFakeHost();
+  const previews = [];
+  env.host.previewOn = note => previews.push(note);
+  const ctl = makeController(env);
+  const pos = { pointerId: 7, clientX: 560, clientY: 160, width: 1120, height: 700 };
+  ctl.beginSculpt(pos);
+  ctl.moveSculpt({ ...pos, clientY: 90 });
+  await ctl.endSculpt(pos);
+  assert.deepEqual(env.calls.notesOn, []);
+  assert.equal(previews.length, 1);
+  ctl.toggleHoldLatch();
+  ctl.beginSculpt(pos);
+  await ctl.endSculpt(pos);
+  assert.equal(previews.length, 1);
+  assert.equal(env.calls.notesOn.length, 1);
+  assert.equal(env.calls.notesOff.length, 1);
+});
+
+test('the pointer that releases a knob cannot release a held console piano key', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const dom = installMinimalDom();
+  try {
+    const env = createFakeHost();
+    const ctl = makeController(env);
+    await ctl.restore();
+    mountAnalogConsole(ctl).setViewMode('console');
+    dom.body.querySelector('.ac-key-white').dispatch('pointerdown', { pointerId: 2 });
+    const knob = dom.body.querySelector('.ac-macro-grid').querySelector('.ac-knob-wrap');
+    knob.dispatch('pointerdown');
+    knob.dispatch('pointermove', { clientY: 10 });
+    knob.dispatch('pointerup');
+    dom.dispatchWindow('pointerup', { pointerId: 1 });
+    assert.deepEqual(env.calls.notesOff, []);
+    assert.ok(env.calls.edits.at(-1).writes.some(w => schema.params[w.index]?.id === 'macro1.value'));
+    dom.dispatchWindow('pointerup', { pointerId: 2 });
+    assert.deepEqual(env.calls.notesOff, [{ note: env.calls.notesOn[0].note }]);
+  } finally {
+    dom.restore();
+  }
+});
+
+test('MORPH creates audible wobble on Obsidian without changing the zeroed Sub Pulse macro', async () => {
+  const env = createFakeHost();
+  const ctl = makeController(env);
+  await ctl.loadPreset('obsidian-sub', { skipAudition: true });
+  ctl.toggleHoldLatch();
+  const gated = structuredClone(ctl.getPatch().matrix[8]);
+  assert.equal(gated.aux, 'macro5');
+  assert.equal(ctl.getPatch().macro5.value, 0);
+  await ctl.submitSentence('wobble');
+  const audibleRows = () => ctl.getPatch().matrix.filter(r =>
+    r.source === 'lfo1' && r.target === 'filter1.cutoff' && !r.bypass && r.aux === 'none');
+  assert.equal(audibleRows().length, 1);
+  assert.ok(env.calls.edits.at(-1).rack.rows.some(r => r.source === 4 && !r.aux && r.amount > 0));
+  const depth = audibleRows()[0].amount;
+  await ctl.submitSentence('less wobble');
+  assert.ok(audibleRows()[0].amount < depth);
+  await ctl.submitSentence('a bit more');
+  assert.ok(audibleRows()[0].amount > depth - 0.1);
+  assert.deepEqual(ctl.getPatch().matrix[8], gated);
+  assert.equal(ctl.getPatch().macro5.value, 0);
+  assert.deepEqual(env.calls.notesOff, []);
+});
+
+for (const [preset, pitch] of [['obsidian-sub', 43], ['emerald-wobble', 48]]) {
+  test(`held MIDI through MORPH, sculpt, knob and preset changes on ${preset}`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const dom = installMinimalDom();
+    try {
+      const env = createFakeHost();
+      const events = [];
+      let step = preset;
+      env.host.applyEdits = (writes, rack, patch, session) => {
+        events.push({ step, args: [writes, rack, patch, session, 0] });
+        return writes.length;
+      };
+      env.host.previewOn = (note, velocity) => events.push({ step, note, velocity, automatic: true });
+      env.host.noteOff = note => events.push({ step, note, velocity: 0, automatic: false });
+      const ctl = makeController(env);
+      await ctl.loadPreset(preset, { skipAudition: true });
+      mountAnalogConsole(ctl).setViewMode('console');
+      ctl.receiveFeatures({ voices: 1, rms: 0.1 });
+      const expirePreview = () => {
+        step += ' release';
+        env.advanceMs(2000);
+        env.flushDueTimers();
+      };
+
+      for (const [i, text] of ['wobble', 'distortion', 'brighter', 'add delay', 'filter cutoff to 400'].entries()) {
+        step = text;
+        const input = dom.body.querySelector(i % 2 ? '.ac-whisper-input' : '.cw-input');
+        input.value = text;
+        input.closest('form').dispatch('submit');
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(input.value, '');
+        assert.ok(events.some(e => e.step === text && (e.args?.[0].length || e.args?.[1])), text);
+        expirePreview();
+      }
+      assert.equal(ctl.getPatch().filter1.cutoff, 400);
+
+      step = 'pointer down';
+      const pos = { pointerId: 1, clientX: 560, clientY: 160, width: 1120, height: 700 };
+      ctl.beginSculpt(pos);
+      assert.equal(events.at(-1).note, 48);
+      assert.equal(events.at(-1).automatic, true);
+      step = 'sculpt';
+      ctl.moveSculpt({ ...pos, clientY: 90 });
+      ctl.flushPreview();
+      assert.ok((await ctl.endSculpt(pos)).sculpted);
+
+      step = 'knob';
+      const knob = dom.body.querySelector('.ac-macro-grid').querySelector('.ac-knob-wrap');
+      knob.dispatch('pointerdown');
+      knob.dispatch('pointermove', { clientY: 10 });
+      ctl.flushPreview();
+      knob.dispatch('pointerup');
+      assert.ok(events.some(e => e.step === step && e.args?.[3]));
+
+      if (preset !== 'obsidian-sub') {
+        step = 'obsidian-sub';
+        await ctl.loadPreset(step);
+        expirePreview();
+      }
+      step = 'molten-reese';
+      await ctl.stepPreset(1);
+      assert.equal(ctl.activePresetId, step);
+      expirePreview();
+      step = 'emerald-wobble';
+      await ctl.loadPreset(step);
+      assert.equal(ctl.activePresetId, step);
+      expirePreview();
+      assert.deepEqual(env.calls.notesOn, []);
+      assert.equal(events.filter(e => e.automatic).length, events.filter(e => e.velocity === 0).length);
+
+      if (process.env.EVO_PROCESSOR_TEST) {
+        const { spawnSync } = await import('node:child_process');
+        const result = spawnSync(process.env.EVO_PROCESSOR_TEST, [], {
+          input: JSON.stringify({ pitch, events }), encoding: 'utf8',
+        });
+        assert.equal(result.status, 0, result.error?.message ?? result.stdout + result.stderr);
+        t.diagnostic(result.stdout);
+      }
+    } finally {
+      dom.restore();
+    }
+  });
+}
+
+test('a pending preview cannot undo a newer typed cutoff on the next frame', async () => {
+  const env = createFakeHost();
+  const ctl = makeController(env);
+  ctl.triggerVoice('key_a', 48);
+  await ctl.loadPreset('obsidian-sub');
+  ctl.editParam('filter1.cutoff', 915, { history: false });
+  await ctl.submitSentence('filter cutoff to 400');
+  ctl.stepFrame(env.now());
+  const cutoff = schema.params.findIndex(p => p.id === 'filter1.cutoff');
+  assert.equal(env.calls.edits.flatMap(e => e.writes).filter(w => w.index === cutoff).at(-1).value, 400);
+  assert.deepEqual(env.calls.notesOff, []);
+});
+
+test('page keys take over a pending pointer preview and block further sculpt auditions', async () => {
+  const env = createFakeHost();
+  const previews = [];
+  env.host.previewOn = note => previews.push(note);
+  const ctl = makeController(env);
+  const pos = { pointerId: 5, clientX: 560, clientY: 160, width: 1120, height: 700 };
+  ctl.beginSculpt(pos);
+  ctl.triggerVoice('key_a', 48);
+  await ctl.endSculpt(pos);
+  ctl.beginSculpt({ ...pos, clientX: 10 });
+  await ctl.endSculpt(pos);
+  assert.deepEqual(previews, [48]);
+  assert.deepEqual(env.calls.notesOn.map(e => e.note), [48]);
+  assert.deepEqual(env.calls.notesOff, []);
+  ctl.releaseVoice('key_a');
+  assert.deepEqual(env.calls.notesOff, [{ note: 48 }]);
+});

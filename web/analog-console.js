@@ -2704,7 +2704,7 @@ export function mountAnalogConsole(controller, opts = {}) {
     footPlate.appendChild(keySurround);
 
     let activePianoNote = null;
-    let pianoPointerDown = false;
+    let pianoPointerId = null;
     const whiteOffsets = [0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17, 19, 21, 23, 24];
     const blackDefs = [
       { off: 1, pos: 0.68 }, { off: 3, pos: 1.72 },
@@ -2732,6 +2732,21 @@ export function mountAnalogConsole(controller, opts = {}) {
       controller.triggerVoice('ac_piano_' + midi, midi, 0.86);
     }
 
+    function bindPianoKey(k, midi) {
+      k.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        if (pianoPointerId != null) return;
+        pianoPointerId = e.pointerId;
+        pressPianoKey(midi, k);
+      });
+      k.addEventListener('pointerenter', (e) => {
+        if (e.pointerId === pianoPointerId) pressPianoKey(midi, k);
+      });
+      keyEls.set(midi, k);
+      keysWrap.appendChild(k);
+    }
+
     function renderPianoKeys() {
       releaseActivePianoKey();
       keysWrap.innerHTML = '';
@@ -2749,16 +2764,7 @@ export function mountAnalogConsole(controller, opts = {}) {
         else if (off === 17) lbl = 'F' + (pianoOctave + 1);
         else if (off === 24) lbl = 'C' + (pianoOctave + 2);
         if (lbl) k.appendChild(document.createTextNode(lbl));
-        k.addEventListener('pointerdown', (e) => {
-          e.preventDefault();
-          pianoPointerDown = true;
-          pressPianoKey(midi, k);
-        });
-        k.addEventListener('pointerenter', () => {
-          if (pianoPointerDown) pressPianoKey(midi, k);
-        });
-        keyEls.set(midi, k);
-        keysWrap.appendChild(k);
+        bindPianoKey(k, midi);
       });
 
       const totalWhites = whiteOffsets.length;
@@ -2767,26 +2773,18 @@ export function mountAnalogConsole(controller, opts = {}) {
         const k = el('div', 'ac-key-black');
         k.style.left = ((bd.pos / totalWhites) * 100).toFixed(2) + '%';
         k.style.width = ((0.64 / totalWhites) * 100).toFixed(2) + '%';
-        k.addEventListener('pointerdown', (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          pianoPointerDown = true;
-          pressPianoKey(midi, k);
-        });
-        k.addEventListener('pointerenter', () => {
-          if (pianoPointerDown) pressPianoKey(midi, k);
-        });
-        keyEls.set(midi, k);
-        keysWrap.appendChild(k);
+        bindPianoKey(k, midi);
       });
     }
 
-    window.addEventListener('pointerup', () => {
-      if (pianoPointerDown) {
-        pianoPointerDown = false;
-        releaseActivePianoKey();
-      }
-    });
+    function endPianoPointer(e) {
+      if (e.type !== 'blur' && e.pointerId !== pianoPointerId) return;
+      pianoPointerId = null;
+      releaseActivePianoKey();
+    }
+    window.addEventListener('pointerup', endPianoPointer);
+    window.addEventListener('pointercancel', endPianoPointer);
+    window.addEventListener('blur', endPianoPointer);
     octDown.addEventListener('click', () => { pianoOctave = Math.max(0, pianoOctave - 1); renderPianoKeys(); });
     octUp.addEventListener('click', () => { pianoOctave = Math.min(5, pianoOctave + 1); renderPianoKeys(); });
     renderPianoKeys();
