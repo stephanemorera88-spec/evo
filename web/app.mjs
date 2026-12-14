@@ -109,6 +109,7 @@ async function boot() {
   const intentEcho = document.getElementById('intentEcho');
   const pulseToggleBtn = document.getElementById('pulseToggleBtn');
   const pianoToggleBtn = document.getElementById('pianoToggleBtn');
+  const presetSelect = document.getElementById('presetSelect');
   const creatureSelect = document.getElementById('creatureSelect');
   const openApiBtn = document.getElementById('openApiBtn');
   const apiModal = document.getElementById('apiModal');
@@ -272,6 +273,37 @@ async function boot() {
     },
   });
 
+  if (presetSelect && Array.isArray(controller.factoryPresets)) {
+    const initOpt = document.createElement('option');
+    initOpt.value = '';
+    initOpt.textContent = 'Preset: Init Patch';
+    presetSelect.appendChild(initOpt);
+    for (const cat of controller.factoryPresetCategories || []) {
+      const group = document.createElement('optgroup');
+      group.label = cat;
+      for (const p of controller.factoryPresets) {
+        if (p.category !== cat) continue;
+        const opt = document.createElement('option');
+        opt.value = p.id;
+        opt.textContent = p.name;
+        group.appendChild(opt);
+      }
+      if (group.children.length) presetSelect.appendChild(group);
+    }
+    const syncPresetSelect = (state) => {
+      const id = state ? state.id : controller.activePresetId;
+      presetSelect.value = id || '';
+    };
+    controller.onPresetChange(syncPresetSelect);
+    syncPresetSelect();
+    presetSelect.addEventListener('change', () => {
+      if (!presetSelect.value) controller.submitSentence('init patch', { force: true });
+      else controller.loadPreset(presetSelect.value);
+      presetSelect.blur();
+      summonWhisperBar(2600);
+    });
+  }
+
   if (creatureSelect) {
     selectableCreatures(creatureFactories).forEach((name) => {
       const opt = document.createElement('option');
@@ -329,7 +361,7 @@ async function boot() {
     const inConsole = consoleUi?.isConsoleActive();
     if (inConsole && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target?.tagName)) return;
 
-    if (document.activeElement === promptInput || document.activeElement === creatureSelect) {
+    if (document.activeElement === promptInput || document.activeElement === creatureSelect || document.activeElement === presetSelect) {
       if (e.key === 'Escape') {
         document.activeElement.blur();
         whisperZone.classList.remove('visible');

@@ -197,7 +197,8 @@
       outline: none;
     }
 
-    select.seed-pill option {
+    select.seed-pill option,
+    select.seed-pill optgroup {
       background: #0c101a;
       color: #e6f0ff;
     }
@@ -388,6 +389,8 @@
       <button type="button" class="seed-pill" data-seed="cleaner low end, heartbeat centred, add compressor, more ratio">Heal &amp; Festival Polish</button>
       <button type="button" id="pulseToggleBtn" class="seed-pill" aria-pressed="false">Hold C2: Off</button>
       <button type="button" id="pianoToggleBtn" class="seed-pill" aria-pressed="false">Keys: Prompt</button>
+      <label for="presetSelect" class="visually-hidden">Factory Preset</label>
+      <select id="presetSelect" class="seed-pill" aria-label="Factory Preset"></select>
       <label for="creatureSelect" class="visually-hidden">Creature</label>
       <select id="creatureSelect" class="seed-pill" aria-label="Creature"></select>
       <button type="button" id="undoCreatureBtn" class="seed-pill" title="Undo last change (Cmd/Ctrl+Z)">Undo</button>

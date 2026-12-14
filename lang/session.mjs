@@ -53,6 +53,18 @@ export function redo(s) {
   return { ...blank(), kind: 'redo', echo: 'Redone', resync: true };
 }
 
+// Replaces the whole patch with a validated preset as one undo step.
+export function loadPatch(s, nextPatch, opts = {}) {
+  pendingModels.get(s)?.abort();
+  pendingModels.delete(s);
+  pushHistory(s, JSON.stringify(s.patch));
+  s.patch = JSON.parse(JSON.stringify(nextPatch));
+  s.focus = { osc: null, filter: null, env: null, lfo: null, param: null, lastStep: null };
+  s.pending = null;
+  const label = opts.name ? `Loaded preset: ${opts.name}` : 'Loaded preset';
+  return { ...blank(), kind: 'applied', echo: `${label} (undo takes it back)`, resync: true };
+}
+
 export function say(s, text) {
   const t = String(text ?? '').trim();
   if (!t) return blank();

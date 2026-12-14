@@ -17,6 +17,7 @@ creatures/list.mjs|creatures/list.mjs|text/javascript
 index.html|web/index.html|text/html
 juce.js|web/juce.js|text/javascript
 lang/engine-codec.mjs|lang/engine-codec.mjs|text/javascript
+lang/factory-presets.mjs|lang/factory-presets.mjs|text/javascript
 lang/fresh.mjs|lang/fresh.mjs|text/javascript
 lang/grammar.mjs|lang/grammar.mjs|text/javascript
 lang/session.mjs|lang/session.mjs|text/javascript

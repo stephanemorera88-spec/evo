@@ -1747,7 +1747,10 @@ export function mountAnalogConsole(controller, opts = {}) {
 
   function setViewMode(mode) {
     const isCon = mode === 'console';
-    if (!isCon) finishHostDrags();
+    if (!isCon) {
+      finishHostDrags();
+      if (typeof closePresetPopover === 'function') closePresetPopover();
+    }
     document.body.classList.toggle('console-mode', isCon);
     btnCreature.classList.toggle('active', !isCon);
     btnConsole.classList.toggle('active', isCon);
@@ -1809,7 +1812,6 @@ export function mountAnalogConsole(controller, opts = {}) {
   const header = el('header', 'ac-header carbon-trim');
   const brand = el('div', 'brand-plate');
   brand.appendChild(el('b', '', 'EVO'));
-  brand.appendChild(el('span', '', 'STAINLESS CONSOLE'));
   header.appendChild(brand);
 
   const tabBar = el('nav', 'ac-tabs tabs-well');
@@ -1843,6 +1845,195 @@ export function mountAnalogConsole(controller, opts = {}) {
     tabBar.appendChild(b);
   });
   header.appendChild(tabBar);
+
+  // Factory Preset Bar & Dropdown Browser (20 verified patches across 6 categories)
+  const factoryPresets = Array.isArray(controller.factoryPresets) ? controller.factoryPresets : [];
+  const factoryPresetCategories = Array.isArray(controller.factoryPresetCategories)
+    ? controller.factoryPresetCategories
+    : [];
+  let presetBrowserOpen = false;
+  let activePresetCategory = 'All';
+
+  const presetBar = el('div', 'ac-preset-bar');
+  const presetPrevBtn = el('button', 'ac-preset-step', '\u25C2');
+  presetPrevBtn.type = 'button';
+  presetPrevBtn.title = 'Previous factory preset';
+  presetPrevBtn.setAttribute('aria-label', 'Previous factory preset');
+
+  const presetTrigger = el('button', 'ac-preset-trigger');
+  presetTrigger.type = 'button';
+  presetTrigger.title = 'Browse 20 factory presets';
+  presetTrigger.setAttribute('aria-haspopup', 'listbox');
+  presetTrigger.setAttribute('aria-expanded', 'false');
+  const presetLabelEl = el('span', 'ac-preset-label', 'INIT PATCH');
+  const presetCaretEl = el('span', 'ac-preset-caret', '\u25BE');
+  presetTrigger.appendChild(presetLabelEl);
+  presetTrigger.appendChild(presetCaretEl);
+
+  const presetNextBtn = el('button', 'ac-preset-step', '\u25B8');
+  presetNextBtn.type = 'button';
+  presetNextBtn.title = 'Next factory preset';
+  presetNextBtn.setAttribute('aria-label', 'Next factory preset');
+
+  presetBar.appendChild(presetPrevBtn);
+  presetBar.appendChild(presetTrigger);
+  presetBar.appendChild(presetNextBtn);
+  header.appendChild(presetBar);
+
+  const presetPopover = el('div', 'ac-preset-popover');
+  presetPopover.setAttribute('role', 'dialog');
+  presetPopover.setAttribute('aria-label', 'Factory Preset Browser');
+
+  const popHead = el('div', 'ac-preset-pop-head');
+  popHead.appendChild(el('span', 'ac-preset-pop-title', `FACTORY BANK \u00B7 ${factoryPresets.length} PRESETS`));
+  const popActions = el('div', 'ac-preset-pop-actions');
+  const popInitBtn = el('button', 'ac-preset-pop-btn', 'INIT');
+  popInitBtn.type = 'button';
+  popInitBtn.title = 'Reset to Init Patch';
+  popInitBtn.addEventListener('click', () => {
+    controller.submitSentence('init patch', { force: true });
+    closePresetPopover();
+  });
+  const popCloseBtn = el('button', 'ac-preset-pop-btn', '\u00D7');
+  popCloseBtn.type = 'button';
+  popCloseBtn.setAttribute('aria-label', 'Close preset browser');
+  popCloseBtn.addEventListener('click', () => closePresetPopover());
+  popActions.appendChild(popInitBtn);
+  popActions.appendChild(popCloseBtn);
+  popHead.appendChild(popActions);
+  presetPopover.appendChild(popHead);
+
+  const popCats = el('div', 'ac-preset-cats');
+  const popCatButtons = new Map();
+  ['All', ...factoryPresetCategories].forEach((cat) => {
+    const cb = el('button', 'ac-preset-cat' + (cat === activePresetCategory ? ' active' : ''), cat);
+    cb.type = 'button';
+    cb.addEventListener('click', () => {
+      activePresetCategory = cat;
+      popCatButtons.forEach((btn, key) => btn.classList.toggle('active', key === activePresetCategory));
+      renderPresetList();
+    });
+    popCatButtons.set(cat, cb);
+    popCats.appendChild(cb);
+  });
+  presetPopover.appendChild(popCats);
+
+  const popList = el('div', 'ac-preset-list');
+  popList.setAttribute('role', 'listbox');
+  presetPopover.appendChild(popList);
+
+  const popFoot = el('div', 'ac-preset-pop-foot');
+  popFoot.appendChild(el('span', '', 'Click to audition \u00B7 Double-click or Esc to close'));
+  popFoot.appendChild(el('span', '', 'Cmd+Z undoes'));
+  presetPopover.appendChild(popFoot);
+  document.body.appendChild(presetPopover);
+
+  function renderPresetList() {
+    popList.innerHTML = '';
+    const activeId = controller.activePresetId || null;
+    const filtered = activePresetCategory === 'All'
+      ? factoryPresets
+      : factoryPresets.filter((p) => p.category === activePresetCategory);
+    filtered.forEach((p) => {
+      const item = el('button', 'ac-preset-item' + (p.id === activeId ? ' active' : ''));
+      item.type = 'button';
+      item.setAttribute('role', 'option');
+      item.setAttribute('aria-selected', String(p.id === activeId));
+      item.setAttribute('data-preset-id', p.id);
+      const top = el('div', 'ac-preset-item-top');
+      top.appendChild(el('span', 'ac-preset-item-name', p.name));
+      top.appendChild(el('span', 'ac-preset-item-cat', p.category));
+      item.appendChild(top);
+      item.appendChild(el('div', 'ac-preset-item-desc', p.description));
+      item.addEventListener('click', () => {
+        if (typeof controller.loadPreset === 'function') controller.loadPreset(p.id);
+      });
+      item.addEventListener('dblclick', () => {
+        if (typeof controller.loadPreset === 'function') controller.loadPreset(p.id);
+        closePresetPopover();
+      });
+      popList.appendChild(item);
+    });
+  }
+
+  function syncPresetUi(state) {
+    const id = state ? state.id : controller.activePresetId;
+    const dirty = state ? !!state.dirty : !!controller.presetDirty;
+    const meta = (state && state.preset) || factoryPresets.find((p) => p.id === id) || null;
+    presetLabelEl.textContent = meta ? (meta.name + (dirty ? ' *' : '')) : 'INIT PATCH';
+    if (presetBrowserOpen) renderPresetList();
+  }
+
+  function positionPresetPopover() {
+    if (typeof presetBar.getBoundingClientRect !== 'function') return;
+    const r = presetBar.getBoundingClientRect();
+    if (!r || r.width <= 0) return;
+    const popW = 382;
+    const vw = typeof window !== 'undefined' && window.innerWidth ? window.innerWidth : 1120;
+    // Dock cleanly over the left wing when wide enough so the live Creature porthole stays fully visible while browsing.
+    const portholeEl = typeof document.querySelector === 'function' ? document.querySelector('.porthole-stage') : null;
+    const pr = portholeEl && typeof portholeEl.getBoundingClientRect === 'function' ? portholeEl.getBoundingClientRect() : null;
+    const left = pr && pr.left >= popW + 26
+      ? Math.max(18, Math.round(pr.left - popW - 10))
+      : Math.max(18, Math.min(vw - popW - 18, Math.round(r.left + r.width * 0.5 - popW * 0.5)));
+    presetPopover.style.left = left + 'px';
+    presetPopover.style.top = Math.round(r.bottom + 6) + 'px';
+    presetPopover.style.transform = 'none';
+  }
+
+  function openPresetPopover() {
+    if (!factoryPresets.length) return;
+    presetBrowserOpen = true;
+    renderPresetList();
+    positionPresetPopover();
+    presetBar.classList.add('open');
+    presetPopover.classList.add('open');
+    presetTrigger.setAttribute('aria-expanded', 'true');
+  }
+
+  function closePresetPopover() {
+    if (!presetBrowserOpen) return;
+    presetBrowserOpen = false;
+    presetBar.classList.remove('open');
+    presetPopover.classList.remove('open');
+    presetTrigger.setAttribute('aria-expanded', 'false');
+  }
+
+  presetTrigger.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (presetBrowserOpen) closePresetPopover();
+    else openPresetPopover();
+  });
+  presetPrevBtn.addEventListener('click', () => {
+    if (typeof controller.stepPreset === 'function') controller.stepPreset(-1);
+  });
+  presetNextBtn.addEventListener('click', () => {
+    if (typeof controller.stepPreset === 'function') controller.stepPreset(1);
+  });
+
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('pointerdown', (e) => {
+      if (!presetBrowserOpen) return;
+      const t = e && e.target;
+      const insidePop = typeof presetPopover.contains === 'function' && t && presetPopover.contains(t);
+      const insideBar = typeof presetBar.contains === 'function' && t && presetBar.contains(t);
+      if (!insidePop && !insideBar) closePresetPopover();
+    });
+    window.addEventListener('keydown', (e) => {
+      if (presetBrowserOpen && e && e.key === 'Escape') {
+        e.preventDefault();
+        closePresetPopover();
+      }
+    });
+    window.addEventListener('resize', () => {
+      if (presetBrowserOpen) positionPresetPopover();
+    });
+  }
+
+  if (typeof controller.onPresetChange === 'function') {
+    controller.onPresetChange(syncPresetUi);
+  }
+  syncPresetUi();
 
   const headerTools = el('div', 'ac-header-tools');
 
