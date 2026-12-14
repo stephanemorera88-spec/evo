@@ -123,18 +123,28 @@ async function boot() {
   let echoHideTimer = null;
 
   function sizeCanvas(cv) {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2.0);
     if (document.body.classList.contains('console-mode')) {
-      cv.width = 240;
-      cv.height = 144;
+      if (document.body.classList.contains('console-porthole-hidden')) {
+        cv.width = 160;
+        cv.height = 160;
+        return;
+      }
+      const rect = cv.getBoundingClientRect();
+      const side = Math.max(220, Math.round((rect.width || 248) * dpr));
+      cv.width = side;
+      cv.height = side;
       return;
     }
-    const dpr = Math.min(window.devicePixelRatio || 1, 2.0);
     const { width, height } = capRenderSize(window.innerWidth * dpr, window.innerHeight * dpr);
     cv.width = width;
     cv.height = height;
   }
 
-  new MutationObserver(() => sizeCanvas(canvas)).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  new MutationObserver(() => {
+    sizeCanvas(canvas);
+    requestAnimationFrame(() => { if (canvas) sizeCanvas(canvas); });
+  }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
   window.addEventListener('resize', () => {
     if (canvas) sizeCanvas(canvas);
   });

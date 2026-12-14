@@ -36,7 +36,7 @@ test("static web/index.html is a clean shell loading analog-console.css and app.
   assert.equal(inlineScripts.length, 0, "web/index.html must not contain inline scripts");
 
   // Syntax check every runtime module in web/ and verify bridge/escape-hatch removal
-  const webModules = ["app.mjs", "page-controller.mjs", "analog-console.js", "signals.mjs", "creature-host.mjs", "zones.mjs", "tracks.mjs"];
+  const webModules = ["app.mjs", "page-controller.mjs", "analog-console.js", "console-hardware.mjs", "signals.mjs", "creature-host.mjs", "zones.mjs", "tracks.mjs"];
   for (const mod of webModules) {
     const abs = join(REPO_ROOT, "web", mod);
     execFileSync(process.execPath, ["--check", abs]);
@@ -71,6 +71,8 @@ test("collectManifest crawls static web/index.html -> web/app.mjs -> page-contro
     "web/app.mjs",
     "web/page-controller.mjs",
     "web/analog-console.js",
+    "web/console-hardware.mjs",
+    "web/assets/console/porthole_ring.webp",
     "web/signals.mjs",
     "web/creature-host.mjs",
     "web/zones.mjs",

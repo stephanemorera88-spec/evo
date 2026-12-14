@@ -10,6 +10,22 @@ import {
   isSplitterType,
 } from '../lang/validate.mjs';
 import { evaluateFlaws } from './page-controller.mjs';
+import {
+  EB,
+  EB_MID,
+  EB_HOT,
+  BLUE_PALETTE,
+  getScopeAccentPalette,
+  drawStainlessScopeGrid,
+  strokeGlowingCurve,
+  setSevenSeg,
+  formatKnobSeg,
+  buildKnobTicksMarkup,
+  setKnobAtlasFrame,
+  addCornerScrews,
+  syncPortholeGeometry,
+  hydrateStainlessHardware,
+} from './console-hardware.mjs';
 
 function clamp01(x) {
   return x < 0 ? 0 : x > 1 ? 1 : x;
@@ -61,6 +77,9 @@ const NICE_ENUM = {
   normal: 'Normal', pingpong: 'Ping Pong', tap_tap: 'Tap Tap',
   plate: 'Plate', hall: 'Hall', vintage: 'Vintage', nitrous: 'Nitrous', basin: 'Basin',
   pentatonic_major: 'Pent Maj', pentatonic_minor: 'Pent Min',
+  chromatic: 'Chromatic', major: 'Major', minor: 'Minor',
+  dorian: 'Dorian', phrygian: 'Phrygian', lydian: 'Lydian', mixolydian: 'Mixolyd',
+  harmonic_minor: 'Harm Min', melodic_minor: 'Mel Min', blues: 'Blues', whole_tone: 'Whole',
   up: 'Up', down: 'Down', updown: 'Up/Dn', downup: 'Dn/Up', order: 'Order', pattern: 'Pattern',
   poly: 'Poly', mono: 'Mono', legato: 'Legato',
   series: 'Series', parallel: 'Parallel',
@@ -555,89 +574,72 @@ export function mountAnalogConsole(controller, opts = {}) {
   function createKnob(kOpts) {
     const def = kOpts.defOverride || defFor(kOpts.id);
     if (!def) return el('div');
-    const size = kOpts.size || 36;
-    const cx = size / 2;
-    const cy = size / 2;
-    const rArc = size * 0.42;
-    const rCap = size * 0.32;
+    const hero = !!kOpts.hero;
+    const rawSize = kOpts.size || 21;
+    const size = hero ? Math.max(32, rawSize) : Math.min(26, Math.max(16, rawSize > 26 ? Math.round(rawSize * 0.62) : rawSize));
+    const pad = hero ? 16 : 10;
+    const boxSz = size + pad;
+    const cx = boxSz / 2;
+    const cy = boxSz / 2;
+    const imgSz = Math.round(size * (hero ? 1.64 : 1.70));
+    const rMod = size * (hero ? 0.62 : 0.65);
     const isBipolar = def.min < 0 && def.max > 0;
-    const accent = kOpts.color || '#f59e0b';
 
-    const wrap = el('div', 'ac-knob-wrap');
-    if (!kOpts.compact) wrap.style.minWidth = size + 2 + 'px';
+    const wrap = el('div', 'ac-knob-wrap' + (hero ? ' hero' : ''));
+    const dial = el('div', 'rk-dial');
+    dial.style.width = boxSz + 'px';
+    dial.style.height = boxSz + 'px';
 
     const ns = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(ns, 'svg');
-    svg.setAttribute('width', String(size));
-    svg.setAttribute('height', String(size));
-    svg.setAttribute('viewBox', '0 0 ' + size + ' ' + size);
-    svg.style.overflow = 'visible';
-    svg.classList.add('ac-knob-svg');
+    const ticksSvg = document.createElementNS(ns, 'svg');
+    ticksSvg.setAttribute('width', String(boxSz));
+    ticksSvg.setAttribute('height', String(boxSz));
+    ticksSvg.setAttribute('viewBox', '0 0 ' + boxSz + ' ' + boxSz);
+    ticksSvg.classList.add('rk-ticks-svg');
+    ticksSvg.innerHTML = buildKnobTicksMarkup(boxSz, size, hero);
+    dial.appendChild(ticksSvg);
 
-    const track = document.createElementNS(ns, 'path');
-    track.setAttribute('d', arcPath(cx, cy, rArc, 135, 405));
-    track.setAttribute('fill', 'none');
-    track.setAttribute('stroke', 'rgba(201, 154, 91, 0.16)');
-    track.setAttribute('stroke-width', size >= 44 ? '3' : '2.4');
-    track.setAttribute('stroke-linecap', 'round');
-    svg.appendChild(track);
+    const sprite = el('div', 'ac-knob-sprite');
+    sprite.style.width = imgSz + 'px';
+    sprite.style.height = imgSz + 'px';
+    dial.appendChild(sprite);
+
+    const modSvg = document.createElementNS(ns, 'svg');
+    modSvg.setAttribute('width', String(boxSz));
+    modSvg.setAttribute('height', String(boxSz));
+    modSvg.setAttribute('viewBox', '0 0 ' + boxSz + ' ' + boxSz);
+    modSvg.classList.add('rk-mod-svg');
 
     const valArc = document.createElementNS(ns, 'path');
     valArc.setAttribute('fill', 'none');
-    valArc.setAttribute('stroke', accent);
-    valArc.setAttribute('stroke-width', size >= 44 ? '3.1' : '2.5');
+    valArc.setAttribute('stroke', hero ? 'rgba(94, 139, 255, 0.72)' : 'transparent');
+    valArc.setAttribute('stroke-width', hero ? '1.8' : '0');
     valArc.setAttribute('stroke-linecap', 'round');
-    svg.appendChild(valArc);
+    modSvg.appendChild(valArc);
 
-    const rMod = rArc + (size >= 44 ? 3.2 : 2.3);
     const modArc = document.createElementNS(ns, 'path');
     modArc.setAttribute('fill', 'none');
-    modArc.setAttribute('stroke', 'rgba(94, 234, 212, 0.32)');
-    modArc.setAttribute('stroke-width', size >= 44 ? '2.2' : '1.8');
+    modArc.setAttribute('stroke', 'rgba(94, 139, 255, 0.38)');
+    modArc.setAttribute('stroke-width', hero ? '2.2' : '1.7');
     modArc.setAttribute('stroke-linecap', 'round');
-    svg.appendChild(modArc);
+    modSvg.appendChild(modArc);
 
     const modLiveArc = document.createElementNS(ns, 'path');
     modLiveArc.setAttribute('fill', 'none');
-    modLiveArc.setAttribute('stroke', '#5eead4');
-    modLiveArc.setAttribute('stroke-width', size >= 44 ? '2.5' : '2.1');
+    modLiveArc.setAttribute('stroke', EB_MID);
+    modLiveArc.setAttribute('stroke-width', hero ? '2.4' : '1.9');
     modLiveArc.setAttribute('stroke-linecap', 'round');
-    svg.appendChild(modLiveArc);
+    modSvg.appendChild(modLiveArc);
 
     const modLiveDot = document.createElementNS(ns, 'circle');
-    modLiveDot.setAttribute('r', size >= 34 ? '2.7' : '2.2');
-    modLiveDot.setAttribute('fill', '#e6fffb');
-    modLiveDot.setAttribute('stroke', '#2dd4bf');
-    modLiveDot.setAttribute('stroke-width', '1.1');
+    modLiveDot.setAttribute('r', hero ? '2.6' : '2.0');
+    modLiveDot.setAttribute('fill', EB_HOT);
+    modLiveDot.setAttribute('stroke', EB);
+    modLiveDot.setAttribute('stroke-width', '1.0');
     modLiveDot.style.display = 'none';
-    svg.appendChild(modLiveDot);
-
-    const cap = document.createElementNS(ns, 'circle');
-    cap.setAttribute('cx', String(cx));
-    cap.setAttribute('cy', String(cy));
-    cap.setAttribute('r', String(rCap));
-    cap.setAttribute('fill', 'url(#acKnobGrad)');
-    cap.setAttribute('stroke', 'rgba(214, 175, 130, 0.28)');
-    cap.setAttribute('stroke-width', '1');
-    cap.classList.add('ac-knob-cap');
-    svg.appendChild(cap);
-
-    const ring = document.createElementNS(ns, 'circle');
-    ring.setAttribute('cx', String(cx));
-    ring.setAttribute('cy', String(cy));
-    ring.setAttribute('r', String(rCap * 0.78));
-    ring.setAttribute('fill', 'none');
-    ring.setAttribute('stroke', 'rgba(0, 0, 0, 0.55)');
-    ring.setAttribute('stroke-width', '0.8');
-    svg.appendChild(ring);
-
-    const ptr = document.createElementNS(ns, 'line');
-    ptr.setAttribute('stroke', '#ffe2ad');
-    ptr.setAttribute('stroke-width', size >= 44 ? '2' : '1.6');
-    ptr.setAttribute('stroke-linecap', 'round');
-    svg.appendChild(ptr);
-
-    wrap.appendChild(svg);
+    modSvg.appendChild(modLiveDot);
+    dial.appendChild(modSvg);
+    wrap.appendChild(dial);
 
     const isModTarget = !!def.modTarget;
     let modBadge = null;
@@ -708,7 +710,7 @@ export function mountAnalogConsole(controller, opts = {}) {
         const rows = (getPatch().matrix || []).filter((r) => r && r.target === kOpts.id && !r.bypass);
         if (rows.length) removeModRoute(rows[0].source, kOpts.id);
       });
-      wrap.appendChild(modBadge);
+      dial.appendChild(modBadge);
 
       wrap.addEventListener('contextmenu', (e) => {
         e.preventDefault();
@@ -717,13 +719,16 @@ export function mountAnalogConsole(controller, opts = {}) {
       });
     }
 
+    let segBox = null;
+    if (!kOpts.noReadout) {
+      segBox = el('span', 'disp-well seven-seg-box');
+      wrap.appendChild(segBox);
+    }
     if (kOpts.label) {
       wrap.appendChild(el('div', 'ac-knob-label', kOpts.label));
     }
-    let valEl = null;
-    if (!kOpts.compact) {
-      valEl = el('div', 'ac-knob-val', '');
-      wrap.appendChild(valEl);
+    if (kOpts.trait) {
+      wrap.appendChild(el('div', 'rk-trait', kOpts.trait));
     }
 
     function readVal() {
@@ -765,16 +770,18 @@ export function mountAnalogConsole(controller, opts = {}) {
     function renderVal(v) {
       const n = toConsoleNorm(def, v);
       lastBaseNorm = n;
-      const deg = 135 + n * 270;
-      const startDeg = isBipolar ? 135 + toConsoleNorm(def, 0) * 270 : 135;
-      valArc.setAttribute('d', arcPath(cx, cy, rArc, startDeg, deg));
-      const p1 = polarToCartesian(cx, cy, rCap * 0.24, deg);
-      const p2 = polarToCartesian(cx, cy, rCap * 0.86, deg);
-      ptr.setAttribute('x1', p1.x.toFixed(2));
-      ptr.setAttribute('y1', p1.y.toFixed(2));
-      ptr.setAttribute('x2', p2.x.toFixed(2));
-      ptr.setAttribute('y2', p2.y.toFixed(2));
-      if (valEl) valEl.textContent = formatVal(def, v, kOpts.id);
+      setKnobAtlasFrame(sprite, n);
+      if (hero) {
+        const deg = 135 + n * 270;
+        const startDeg = isBipolar ? 135 + toConsoleNorm(def, 0) * 270 : 135;
+        valArc.setAttribute('d', arcPath(cx, cy, size * 0.50, startDeg, deg));
+      }
+      if (segBox) {
+        setSevenSeg(segBox, formatKnobSeg(def, v, n, kOpts.id, hero), {
+          h: hero ? 10.5 : 8.2,
+          slots: hero ? 4 : 2,
+        });
+      }
       if (isModTarget) {
         const m = evalLiveModSummary(kOpts.id);
         if (m.count) {
@@ -880,18 +887,18 @@ export function mountAnalogConsole(controller, opts = {}) {
     return wrap;
   }
 
-  // Draggable numeric readout pill (for OCT / SEMI / FINE / CRS)
-  function createNumPill(id, label) {
+  // Draggable numeric readout pill (for OCT / SEMI / FINE / CRS / SUB OCT)
+  function createNumPill(id, label, slots = 2) {
     const def = defFor(id);
     const box = el('div', 'ac-num-pill');
-    const lbl = el('div', 'ac-num-pill-lbl', label);
-    const valEl = el('div', 'ac-num-pill-val', '0');
+    const lbl = el('span', 'zone-pill sm', label);
+    const seg = el('span', 'disp-well seven-seg-box');
     box.appendChild(lbl);
-    box.appendChild(valEl);
+    box.appendChild(seg);
 
     function render() {
       const v = Math.round(Number(readParam(getPatch(), id)) || 0);
-      valEl.textContent = (v > 0 ? '+' : '') + v;
+      setSevenSeg(seg, String(v), { h: 8.2, slots });
     }
 
     let drag = null;
@@ -1054,6 +1061,34 @@ export function mountAnalogConsole(controller, opts = {}) {
     return btn;
   }
 
+  // 3D Hardware Toggle Switch bound to a bool param id
+  function createToggle3d(id, labelText, onChange) {
+    const wrap = el('span', 'hw-toggle-wrap');
+    const btn = el('button', 'ac-toggle-3d');
+    btn.type = 'button';
+    btn.title = (labelText ? labelText + ' ' : '') + 'on/off';
+    const lbl = labelText ? el('span', 'engraved', labelText) : null;
+    if (lbl) lbl.style.fontSize = '7.8px';
+    wrap.appendChild(btn);
+    if (lbl) wrap.appendChild(lbl);
+
+    function render() {
+      const on = !!readParam(getPatch(), id);
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-pressed', String(on));
+    }
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      controller.awaken(true);
+      const next = readParam(getPatch(), id) ? 0 : 1;
+      commitInstantParam(id, next);
+      if (onChange) onChange(next);
+    });
+    render();
+    registerBinding({ id, sync: render });
+    return wrap;
+  }
+
   // LED Power Button bound to a bool param id
   function createLedBtn(id, onChange, extraCls) {
     const btn = el('button', 'ac-led-btn ' + (extraCls || ''));
@@ -1094,17 +1129,8 @@ export function mountAnalogConsole(controller, opts = {}) {
     return { ctx, w: cssW, h: cssH };
   }
 
-  function drawGrid(ctx, w, h) {
-    ctx.strokeStyle = 'rgba(201, 154, 91, 0.14)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(0, h * 0.5);
-    ctx.lineTo(w, h * 0.5);
-    for (let i = 1; i < 4; i++) {
-      ctx.moveTo((w * i) / 4, 0);
-      ctx.lineTo((w * i) / 4, h);
-    }
-    ctx.stroke();
+  function drawGrid(ctx, w, h, pal = BLUE_PALETTE) {
+    drawStainlessScopeGrid(ctx, w, h, pal);
   }
 
   function evalWavetable(wtId, pos, ph) {
@@ -1169,13 +1195,13 @@ export function mountAnalogConsole(controller, opts = {}) {
     const g = setupCanvas(cv);
     const { ctx, w, h } = g;
     ctx.clearRect(0, 0, w, h);
-    drawGrid(ctx, w, h);
+    drawGrid(ctx, w, h, BLUE_PALETTE);
 
     const on = !!p.on;
     const liveWtPos = evalLiveParamVal(oscKey + '.wtPos');
     const liveW1Amt = evalLiveParamVal(oscKey + '.warp1.amount');
     const liveW2Amt = evalLiveParamVal(oscKey + '.warp2.amount');
-    ctx.beginPath();
+    const pts = [];
     const N = 128;
     for (let i = 0; i <= N; i++) {
       let ph = i / N;
@@ -1194,39 +1220,22 @@ export function mountAnalogConsole(controller, opts = {}) {
       if (w2.mode === 'distortion' || w2.mode === 'am' || w2.mode === 'rm' || w2.mode === 'filter') {
         s = applyWarpPreview(s, i / N, w2.mode, liveW2Amt || 0).s;
       }
-      const x = (i / N) * w;
-      const y = h * 0.5 - Math.max(-1, Math.min(1, s)) * (h * 0.39);
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
+      const x = 2 + (i / N) * (w - 4);
+      const y = h * 0.52 - Math.max(-1, Math.min(1, s)) * (h * 0.36);
+      pts.push([x, y]);
     }
-    ctx.strokeStyle = on ? '#ffbe55' : 'rgba(184, 171, 150, 0.36)';
-    ctx.lineWidth = 2.0;
-    ctx.shadowColor = on ? 'rgba(245, 158, 11, 0.7)' : 'transparent';
-    ctx.shadowBlur = on ? 6 : 0;
-    ctx.stroke();
-    ctx.shadowBlur = 0;
-
-    ctx.lineTo(w, h * 0.5);
-    ctx.lineTo(0, h * 0.5);
-    ctx.closePath();
-    ctx.fillStyle = on ? 'rgba(245, 158, 11, 0.10)' : 'rgba(184, 171, 150, 0.03)';
-    ctx.fill();
 
     if (on && p.unison && p.unison.count > 1) {
-      ctx.beginPath();
+      const uniPts = [];
       const spread = (p.unison.detune || 0.2) * 0.08;
       for (let i = 0; i <= 64; i++) {
         const ph = i / 64 + spread;
         const s = evalWavetable(p.wavetable, liveWtPos || 0, ph);
-        const x = (i / 64) * w;
-        const y = h * 0.5 - s * (h * 0.36);
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
+        uniPts.push([2 + (i / 64) * (w - 4), h * 0.52 - s * (h * 0.33)]);
       }
-      ctx.strokeStyle = 'rgba(94, 234, 212, 0.35)';
-      ctx.lineWidth = 1;
-      ctx.stroke();
+      strokeGlowingCurve(ctx, uniPts, { pal: BLUE_PALETTE, alpha: 0.34, width: 1.2 });
     }
+    strokeGlowingCurve(ctx, pts, { pal: BLUE_PALETTE, alpha: on ? 1.0 : 0.42, width: 1.85, fillBottom: h - 1 });
   }
 
   const LOG_FREQ_DEF = { min: 20, max: 20000, scale: 'log' };
@@ -1276,79 +1285,95 @@ export function mountAnalogConsole(controller, opts = {}) {
     return 0.85 + 0.3 * Math.sin(Math.log2(r + 0.05) * 6) * (0.4 + res);
   }
 
-  function drawFilterCanvas(cv, fltObj, isOn, modPrefix) {
-    const g = setupCanvas(cv);
-    const { ctx, w, h } = g;
-    ctx.clearRect(0, 0, w, h);
-    drawGrid(ctx, w, h);
-
+  function buildFilterCurvePts(fltObj, modPrefix, w, h, shiftNorm = 0, ampGain = 1) {
     const baseCutoff = fltObj.cutoff || 2000;
     const cutoff = modPrefix ? evalLiveParamVal(modPrefix + '.cutoff') || baseCutoff : baseCutoff;
-    const res = modPrefix
-      ? evalLiveParamVal(modPrefix + '.res') != null
-        ? evalLiveParamVal(modPrefix + '.res')
-        : fltObj.res || 0.15
+    const res = modPrefix && evalLiveParamVal(modPrefix + '.res') != null
+      ? evalLiveParamVal(modPrefix + '.res')
       : fltObj.res || 0.15;
-    const fat = modPrefix
-      ? evalLiveParamVal(modPrefix + '.fat') != null
-        ? evalLiveParamVal(modPrefix + '.fat')
-        : fltObj.fat || 0
+    const fat = modPrefix && evalLiveParamVal(modPrefix + '.fat') != null
+      ? evalLiveParamVal(modPrefix + '.fat')
       : fltObj.fat || 0;
     const type = fltObj.type || 'lp_12';
-
-    const cxNorm = toConsoleNorm(LOG_FREQ_DEF, baseCutoff);
-    ctx.strokeStyle = 'rgba(245, 158, 11, 0.25)';
-    ctx.setLineDash([2, 2]);
-    ctx.beginPath();
-    ctx.moveTo(cxNorm * w, 0);
-    ctx.lineTo(cxNorm * w, h);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    if (Math.abs(cutoff - baseCutoff) > 0.5) {
-      const liveX = toConsoleNorm(LOG_FREQ_DEF, cutoff) * w;
-      ctx.strokeStyle = 'rgba(94, 234, 212, 0.72)';
-      ctx.lineWidth = 1.25;
-      ctx.beginPath();
-      ctx.moveTo(liveX, 0);
-      ctx.lineTo(liveX, h);
-      ctx.stroke();
-    }
-
-    ctx.beginPath();
+    const pts = [];
     const N = 110;
     for (let i = 0; i <= N; i++) {
-      const t = i / N;
+      const t = clamp01(i / N + shiftNorm);
       const freq = 20 * Math.pow(1000, t);
-      const mag = Math.max(0.02, Math.min(5.5, evalFilterMag(type, freq, cutoff, res, fat)));
+      const mag = Math.max(0.02, Math.min(5.5, evalFilterMag(type, freq, cutoff, res, fat) * ampGain));
       const db = 20 * Math.log10(mag);
       const yNorm = clamp01((db + 26) / 40);
-      const x = t * w;
-      const y = h - yNorm * (h - 6) - 3;
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
+      pts.push([3 + (i / N) * (w - 6), h - yNorm * (h - 14) - 6]);
     }
-    ctx.strokeStyle = isOn ? '#5eead4' : 'rgba(184, 171, 150, 0.35)';
-    ctx.lineWidth = 1.75;
-    ctx.shadowColor = isOn ? 'rgba(94, 234, 212, 0.5)' : 'transparent';
-    ctx.shadowBlur = isOn ? 5 : 0;
-    ctx.stroke();
-    ctx.shadowBlur = 0;
+    return { pts, cutoff, baseCutoff, type };
+  }
 
-    ctx.lineTo(w, h);
-    ctx.lineTo(0, h);
-    ctx.closePath();
-    ctx.fillStyle = isOn ? 'rgba(94, 234, 212, 0.09)' : 'rgba(184, 171, 150, 0.04)';
-    ctx.fill();
+  function drawFilterCanvas(cv, fltObj, isOn, modPrefix) {
+    const pal = getScopeAccentPalette();
+    const { ctx, w, h } = setupCanvas(cv);
+    ctx.clearRect(0, 0, w, h);
+    drawGrid(ctx, w, h, pal);
+    const { pts, cutoff, baseCutoff } = buildFilterCurvePts(fltObj, modPrefix, w, h);
+    if (Math.abs(cutoff - baseCutoff) > 0.5) {
+      const liveX = toConsoleNorm(LOG_FREQ_DEF, cutoff) * w;
+      ctx.strokeStyle = `rgba(${pal.midR}, ${pal.midG}, ${pal.midB}, 0.68)`;
+      ctx.lineWidth = 1.1;
+      ctx.beginPath(); ctx.moveTo(liveX, 0); ctx.lineTo(liveX, h); ctx.stroke();
+    }
+    strokeGlowingCurve(ctx, pts, { pal, alpha: isOn ? 1.0 : 0.42, width: 2.0, fillBottom: h - 2 });
+  }
+
+  function drawDualFilterCanvas(cv) {
+    const pal = getScopeAccentPalette();
+    const { ctx, w, h } = setupCanvas(cv);
+    ctx.clearRect(0, 0, w, h);
+    drawGrid(ctx, w, h, pal);
+
+    const p = getPatch();
+    const secIdx = activeFilter === 1 ? 2 : 1;
+    const priKey = 'filter' + activeFilter;
+    const secKey = 'filter' + secIdx;
+    const priFlt = p[priKey] || { type: 'lp_24', cutoff: 2000, res: 0.25, on: 1 };
+    const secFlt = p[secKey] || { type: 'formant', cutoff: 1400, res: 0.3, on: 0 };
+
+    for (const [shift, amp, al] of [[-0.035, 0.84, 0.28], [0.03, 0.90, 0.22]]) {
+      const sh = buildFilterCurvePts(priFlt, priKey, w, h, shift, amp);
+      strokeGlowingCurve(ctx, sh.pts, { pal, alpha: al, width: 1.2 });
+    }
+    const sec = buildFilterCurvePts(secFlt, secKey, w, h);
+    strokeGlowingCurve(ctx, sec.pts, { pal, alpha: secFlt.on ? 0.58 : 0.26, width: 1.5, fillBottom: secFlt.on ? h - 2 : null });
+
+    const pri = buildFilterCurvePts(priFlt, priKey, w, h);
+    strokeGlowingCurve(ctx, pri.pts, { pal, alpha: priFlt.on ? 1.0 : 0.50, width: 2.1, fillBottom: h - 2 });
+
+    const peakPt = pri.pts.reduce((a, b) => (b[1] < a[1] ? b : a), pri.pts[0]);
+    if (peakPt) {
+      ctx.save();
+      ctx.fillStyle = `rgb(${pal.hotR},${pal.hotG},${pal.hotB})`;
+      ctx.shadowColor = pal.hex;
+      ctx.shadowBlur = 10;
+      ctx.beginPath(); ctx.arc(peakPt[0], peakPt[1], 2.8, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+
+    ctx.save();
+    ctx.font = '700 8px "SF Mono", Monaco, Menlo, monospace';
+    ctx.fillStyle = `rgba(${pal.hotR}, ${pal.hotG}, ${pal.hotB}, 0.86)`;
+    ctx.shadowColor = pal.hex;
+    ctx.shadowBlur = 5;
+    const lbl = (prettyEnum(p.filter1?.type || 'lp_12') + (p.filter2?.on ? ' + ' + prettyEnum(p.filter2?.type || 'lp_12') : '')).toUpperCase();
+    ctx.fillText(lbl, 7, 12);
+    ctx.restore();
   }
 
   function drawEnvCanvas(cv, envIdx) {
+    const pal = getScopeAccentPalette();
     const p = getPatch();
     const env = p['env' + envIdx] || { attack: 2, hold: 0, decay: 1000, sustain: 1, release: 300 };
     const curve = p.analog && typeof p.analog.envCurve === 'number' ? p.analog.envCurve : 0.5;
-    const g = setupCanvas(cv);
-    const { ctx, w, h } = g;
+    const { ctx, w, h } = setupCanvas(cv);
     ctx.clearRect(0, 0, w, h);
-    drawGrid(ctx, w, h);
+    drawGrid(ctx, w, h, pal);
 
     const aW = Math.max(0.04, Math.pow(clamp01(env.attack / 32000), 0.25) * 0.26);
     const hW = Math.pow(clamp01(env.hold / 32000), 0.25) * 0.14;
@@ -1356,11 +1381,10 @@ export function mountAnalogConsole(controller, opts = {}) {
     const rW = Math.max(0.05, Math.pow(clamp01(env.release / 32000), 0.25) * 0.22);
     const sW = Math.max(0.10, 1 - aW - hW - dW - rW);
 
-    const padX = 6;
-    const padY = 6;
+    const padX = 6, padY = 14;
     const innerW = w - padX * 2;
-    const innerH = h - padY * 2;
-    const y0 = h - padY;
+    const innerH = h - padY - 6;
+    const y0 = h - 5;
     const yTop = padY;
     const ySus = y0 - clamp01(env.sustain) * innerH;
 
@@ -1371,102 +1395,109 @@ export function mountAnalogConsole(controller, opts = {}) {
     const xS = xD + sW * innerW;
     const xR = Math.min(w - padX, xS + rW * innerW);
 
-    ctx.beginPath();
-    ctx.moveTo(x0, y0);
+    const pts = [[x0, y0]];
     const steps = 20;
     for (let i = 1; i <= steps; i++) {
       const t = i / steps;
       const rc = (1 - Math.exp(-3.4 * t)) / (1 - Math.exp(-3.4));
-      const yNorm = t * (1 - curve) + rc * curve;
-      ctx.lineTo(x0 + (xA - x0) * t, y0 - yNorm * innerH);
+      pts.push([x0 + (xA - x0) * t, y0 - (t * (1 - curve) + rc * curve) * innerH]);
     }
-    ctx.lineTo(xH, yTop);
+    pts.push([xH, yTop]);
     for (let i = 1; i <= steps; i++) {
       const t = i / steps;
       const rc = Math.exp(-3.6 * t);
-      const frac = (1 - t) * (1 - curve) + rc * curve;
-      ctx.lineTo(xH + (xD - xH) * t, ySus + (yTop - ySus) * frac);
+      pts.push([xH + (xD - xH) * t, ySus + (yTop - ySus) * ((1 - t) * (1 - curve) + rc * curve)]);
     }
-    ctx.lineTo(xS, ySus);
+    pts.push([xS, ySus]);
     for (let i = 1; i <= steps; i++) {
       const t = i / steps;
       const rc = Math.exp(-3.6 * t);
-      const frac = (1 - t) * (1 - curve) + rc * curve;
-      ctx.lineTo(xS + (xR - xS) * t, y0 + (ySus - y0) * frac);
+      pts.push([xS + (xR - xS) * t, y0 + (ySus - y0) * ((1 - t) * (1 - curve) + rc * curve)]);
     }
-
-    ctx.strokeStyle = '#ffb84d';
-    ctx.lineWidth = 1.85;
-    ctx.shadowColor = 'rgba(245, 158, 11, 0.55)';
-    ctx.shadowBlur = 5;
-    ctx.stroke();
-    ctx.shadowBlur = 0;
-
-    ctx.lineTo(xR, y0);
-    ctx.lineTo(x0, y0);
-    ctx.closePath();
-    ctx.fillStyle = 'rgba(245, 158, 11, 0.11)';
-    ctx.fill();
+    strokeGlowingCurve(ctx, pts, { pal, alpha: 1.0, width: 1.9, fillBottom: y0 });
 
     [[xA, yTop], [xH, yTop], [xD, ySus], [xS, ySus], [xR, y0]].forEach((pt) => {
       ctx.beginPath();
-      ctx.arc(pt[0], pt[1], 2.4, 0, Math.PI * 2);
-      ctx.fillStyle = '#ffe3ad';
+      ctx.arc(pt[0], pt[1], 2.3, 0, Math.PI * 2);
+      ctx.fillStyle = `rgb(${pal.hotR},${pal.hotG},${pal.hotB})`;
       ctx.fill();
     });
+
+    ctx.save();
+    ctx.font = '700 8px "SF Mono", Monaco, Menlo, monospace';
+    ctx.fillStyle = `rgba(${pal.hotR}, ${pal.hotG}, ${pal.hotB}, 0.86)`;
+    ctx.fillText(`ENV ${envIdx}: ADSR`, 7, 11);
+    ctx.restore();
   }
 
   function drawLfoCanvas(cv, lfoIdx) {
+    const pal = getScopeAccentPalette();
     const lfo = getPatch()['lfo' + lfoIdx] || { shape: 'sine', mode: 'trigger', phase: 0, smooth: 0 };
-    const g = setupCanvas(cv);
-    const { ctx, w, h } = g;
+    const { ctx, w, h } = setupCanvas(cv);
     ctx.clearRect(0, 0, w, h);
-    drawGrid(ctx, w, h);
+    drawGrid(ctx, w, h, pal);
 
     const mode = lfo.mode || 'trigger';
+    const rateTxt = lfo.sync ? String(lfo.division || '1/4') : (Number(lfo.rate) || 2).toFixed(1) + 'HZ';
+
     if (mode === 'lorenz' || mode === 'rossler' || mode === 'path') {
-      ctx.beginPath();
-      let x = 0.1;
-      let y = 0.0;
-      let z = 0.0;
-      const pts = 220;
-      for (let i = 0; i < pts; i++) {
-        if (mode === 'lorenz') {
-          const dx = 10 * (y - x);
-          const dy = x * (28 - z) - y;
-          const dz = x * y - (8 / 3) * z;
-          x += dx * 0.008;
-          y += dy * 0.008;
-          z += dz * 0.008;
-          const px = w * 0.5 + (x / 24) * (w * 0.42);
-          const py = h - ((z / 50) * (h - 10) + 5);
-          if (i === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        } else if (mode === 'rossler') {
-          const dx = -y - z;
-          const dy = x + 0.2 * y;
-          const dz = 0.2 + z * (x - 5.7);
-          x += dx * 0.035;
-          y += dy * 0.035;
-          z += dz * 0.035;
-          const px = w * 0.5 + (x / 14) * (w * 0.4);
-          const py = h * 0.5 + (y / 14) * (h * 0.42);
-          if (i === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        } else {
-          const t = (i / pts) * Math.PI * 2;
-          const px = w * 0.5 + Math.sin(t * 2 + (lfo.phase || 0) * 0.0174) * (w * 0.4);
-          const py = h * 0.5 + Math.sin(t * 3) * (h * 0.38);
-          if (i === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
+      if (typeof ctx.createRadialGradient === 'function') {
+        const rg = ctx.createRadialGradient(w * 0.52, h * 0.54, 4, w * 0.52, h * 0.54, w * 0.44);
+        if (rg && typeof rg.addColorStop === 'function') {
+          rg.addColorStop(0, `rgba(${pal.r}, ${pal.g}, ${pal.b}, 0.22)`);
+          rg.addColorStop(1, `rgba(${pal.r}, ${pal.g}, ${pal.b}, 0)`);
+          ctx.fillStyle = rg;
+          ctx.fillRect(0, 0, w, h);
         }
       }
-      ctx.strokeStyle = '#5eead4';
-      ctx.lineWidth = 1.5;
-      ctx.shadowColor = 'rgba(94, 234, 212, 0.5)';
+      if (mode === 'lorenz') {
+        const seeds = [
+          { x: 0.1, y: 0.0, z: 0.0, alpha: 0.36, lw: 1.1 },
+          { x: 0.14, y: -0.2, z: 0.5, alpha: 0.55, lw: 1.35 },
+          { x: -0.12, y: 0.15, z: 0.2, alpha: 0.95, lw: 1.75 },
+        ];
+        for (const s of seeds) {
+          let lx = s.x, ly = s.y, lz = s.z;
+          const pts = [];
+          for (let i = 0; i < 1400; i++) {
+            const dx = 10 * (ly - lx), dy = lx * (28 - lz) - ly, dz = lx * ly - (8 / 3) * lz;
+            lx += dx * 0.0052; ly += dy * 0.0052; lz += dz * 0.0052;
+            if (i > 100) {
+              pts.push([
+                w * 0.52 + ((lx * 0.82 + ly * 0.32) / 24.5) * (w * 0.42),
+                h * 0.91 - ((lz - 4) / 45.0) * (h * 0.66),
+              ]);
+            }
+          }
+          strokeGlowingCurve(ctx, pts, { pal, alpha: s.alpha, width: s.lw });
+        }
+      } else if (mode === 'rossler') {
+        let x = 0.1, y = 0.0, z = 0.0;
+        const pts = [];
+        for (let i = 0; i < 420; i++) {
+          const dx = -y - z, dy = x + 0.2 * y, dz = 0.2 + z * (x - 5.7);
+          x += dx * 0.032; y += dy * 0.032; z += dz * 0.032;
+          pts.push([w * 0.5 + (x / 14) * (w * 0.4), h * 0.54 + (y / 14) * (h * 0.38)]);
+        }
+        strokeGlowingCurve(ctx, pts, { pal, alpha: 0.95, width: 1.7 });
+      } else {
+        const pts = [];
+        for (let i = 0; i <= 220; i++) {
+          const t = (i / 220) * Math.PI * 2;
+          pts.push([
+            w * 0.5 + Math.sin(t * 2 + (lfo.phase || 0) * 0.0174) * (w * 0.4),
+            h * 0.54 + Math.sin(t * 3) * (h * 0.36),
+          ]);
+        }
+        strokeGlowingCurve(ctx, pts, { pal, alpha: 0.95, width: 1.7 });
+      }
+      ctx.save();
+      ctx.font = '700 8px "SF Mono", Monaco, Menlo, monospace';
+      ctx.fillStyle = `rgba(${pal.hotR}, ${pal.hotG}, ${pal.hotB}, 0.86)`;
+      ctx.shadowColor = pal.hex;
       ctx.shadowBlur = 5;
-      ctx.stroke();
-      ctx.shadowBlur = 0;
+      ctx.fillText(`LFO${lfoIdx}: ${prettyEnum(mode).toUpperCase()} ${rateTxt}`, 7, 12);
+      ctx.restore();
       return;
     }
 
@@ -1474,7 +1505,7 @@ export function mountAnalogConsole(controller, opts = {}) {
     const phaseOff = ((lfo.phase || 0) / 360) % 1;
     const sm = clamp01(lfo.smooth || 0);
     let prevY = 0.5;
-    ctx.beginPath();
+    const pts = [];
     const N = 128;
     for (let i = 0; i <= N; i++) {
       const ph = (i / N + phaseOff) % 1;
@@ -1495,50 +1526,40 @@ export function mountAnalogConsole(controller, opts = {}) {
       }
       if (i === 0) prevY = v;
       else prevY = prevY + (v - prevY) * (1 - sm * 0.85);
-      const x = (i / N) * w;
-      const y = h - 5 - prevY * (h - 10);
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
+      pts.push([3 + (i / N) * (w - 6), h - 6 - prevY * (h - 20)]);
     }
-    ctx.strokeStyle = '#ffb84d';
-    ctx.lineWidth = 1.75;
-    ctx.shadowColor = 'rgba(245, 158, 11, 0.55)';
-    ctx.shadowBlur = 5;
-    ctx.stroke();
-    ctx.shadowBlur = 0;
+    strokeGlowingCurve(ctx, pts, { pal, alpha: 0.96, width: 1.9, fillBottom: h - 3 });
 
     const livePh = clamp01(liveMod.lfoPh[lfoIdx - 1] || 0);
     const rawOut = liveMod.lfoOut[lfoIdx - 1] || 0;
     const normOut = mode === 'envelope' ? clamp01(rawOut) : clamp01(0.5 + 0.5 * rawOut);
-    const px = livePh * w;
-    const py = h - 5 - normOut * (h - 10);
-    ctx.strokeStyle = 'rgba(94, 234, 212, 0.55)';
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.moveTo(px, 2);
-    ctx.lineTo(px, h - 2);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(px, py, 3.6, 0, Math.PI * 2);
-    ctx.fillStyle = '#d8fff9';
-    ctx.shadowColor = 'rgba(94, 234, 212, 0.9)';
+    const px = 3 + livePh * (w - 6);
+    const py = h - 6 - normOut * (h - 20);
+    ctx.strokeStyle = `rgba(${pal.midR}, ${pal.midG}, ${pal.midB}, 0.55)`;
+    ctx.lineWidth = 1.1;
+    ctx.beginPath(); ctx.moveTo(px, 14); ctx.lineTo(px, h - 2); ctx.stroke();
+    ctx.save();
+    ctx.beginPath(); ctx.arc(px, py, 3.2, 0, Math.PI * 2);
+    ctx.fillStyle = `rgb(${pal.hotR},${pal.hotG},${pal.hotB})`;
+    ctx.shadowColor = pal.hex;
     ctx.shadowBlur = 8;
     ctx.fill();
-    ctx.shadowBlur = 0;
+    ctx.font = '700 8px "SF Mono", Monaco, Menlo, monospace';
+    ctx.fillText(`LFO${lfoIdx}: ${prettyEnum(lfo.shape || 'sine').toUpperCase()} ${rateTxt}`, 7, 12);
+    ctx.restore();
   }
 
   function drawFxGraph(cv, slot, modPrefix) {
-    const g = setupCanvas(cv);
-    const { ctx, w, h } = g;
+    const { ctx, w, h } = setupCanvas(cv);
     ctx.clearRect(0, 0, w, h);
-    drawGrid(ctx, w, h);
+    drawGrid(ctx, w, h, BLUE_PALETTE);
     const pr = slot.params || {};
 
     if (slot.type === 'distortion') {
       const drv = 1 + (pr.drive || 0.35) * 14;
       const bias = (pr.dcBias || 0) * 0.5;
       const mode = pr.mode || 'tube';
-      ctx.beginPath();
+      const pts = [];
       for (let i = 0; i <= 100; i++) {
         const xNorm = (i / 100) * 2 - 1;
         const u = xNorm * drv + bias;
@@ -1557,14 +1578,9 @@ export function mountAnalogConsole(controller, opts = {}) {
         } else {
           y = Math.tanh(u);
         }
-        const px = (i / 100) * w;
-        const py = h * 0.5 - Math.max(-1, Math.min(1, y)) * (h * 0.4);
-        if (i === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
+        pts.push([(i / 100) * w, h * 0.5 - Math.max(-1, Math.min(1, y)) * (h * 0.4)]);
       }
-      ctx.strokeStyle = '#ff8c38';
-      ctx.lineWidth = 1.8;
-      ctx.stroke();
+      strokeGlowingCurve(ctx, pts, { pal: BLUE_PALETTE, alpha: 0.95, width: 1.8 });
       return;
     }
 
@@ -1574,50 +1590,40 @@ export function mountAnalogConsole(controller, opts = {}) {
     }
 
     if (slot.type === 'eq') {
-      ctx.beginPath();
+      const pts = [];
       for (let i = 0; i <= 100; i++) {
         const t = i / 100;
         const freq = 20 * Math.pow(1000, t);
         const b1 = (pr.g1 || 0) * Math.exp(-Math.pow(Math.log2(freq / Math.max(20, pr.f1 || 200)), 2) * (1.5 + (pr.q1 || 1)));
         const b2 = (pr.g2 || 0) * Math.exp(-Math.pow(Math.log2(freq / Math.max(20, pr.f2 || 3000)), 2) * (1.5 + (pr.q2 || 1)));
         const db = Math.max(-24, Math.min(24, b1 + b2));
-        const px = t * w;
-        const py = h * 0.5 - (db / 26) * (h * 0.44);
-        if (i === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
+        pts.push([t * w, h * 0.5 - (db / 26) * (h * 0.44)]);
       }
-      ctx.strokeStyle = '#ffb84d';
-      ctx.lineWidth = 1.8;
-      ctx.stroke();
+      strokeGlowingCurve(ctx, pts, { pal: BLUE_PALETTE, alpha: 0.95, width: 1.8, fillBottom: h * 0.5 });
       return;
     }
 
     if (slot.type === 'compressor') {
       const th = pr.threshold != null ? pr.threshold : -18;
       const ratio = Math.max(1, pr.ratio || 4);
-      ctx.beginPath();
+      const pts = [];
       for (let i = 0; i <= 60; i++) {
         const inDb = -60 + i;
         const outDb = inDb <= th ? inDb : th + (inDb - th) / ratio;
-        const px = ((inDb + 60) / 60) * w;
-        const py = h - ((outDb + 60) / 60) * h;
-        if (i === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
+        pts.push([((inDb + 60) / 60) * w, h - ((outDb + 60) / 60) * h]);
       }
-      ctx.strokeStyle = '#5eead4';
-      ctx.lineWidth = 1.8;
-      ctx.stroke();
+      strokeGlowingCurve(ctx, pts, { pal: BLUE_PALETTE, alpha: 0.95, width: 1.8 });
       return;
     }
 
     if (slot.type === 'bode') {
       const hz = (pr.shift || 0) * Number(pr.range || 100);
-      ctx.fillStyle = '#ffb84d';
-      ctx.font = '600 13px "SF Mono", Menlo, monospace';
+      ctx.fillStyle = EB_HOT;
+      ctx.font = '700 13px "SF Mono", Menlo, monospace';
       ctx.textAlign = 'center';
       ctx.fillText((hz >= 0 ? '+' : '') + hz.toFixed(1) + ' Hz', w * 0.5, h * 0.46);
-      ctx.fillStyle = '#5eead4';
-      ctx.font = '600 9px "SF Mono", Menlo, monospace';
+      ctx.fillStyle = EB_MID;
+      ctx.font = '700 8.5px "SF Mono", Menlo, monospace';
       ctx.fillText(
         'SSB ' + String(pr.direction || 'up').toUpperCase() + '  |  DLY ' + String(pr.delayDiv || 'off').toUpperCase(),
         w * 0.5,
@@ -1630,50 +1636,45 @@ export function mountAnalogConsole(controller, opts = {}) {
       ctx.font = '700 9px "SF Mono", Menlo, monospace';
       ctx.textAlign = 'center';
       if (slot.type === 'splitter_ms') {
-        ctx.fillStyle = 'rgba(245, 158, 11, 0.16)';
+        ctx.fillStyle = 'rgba(45, 91, 255, 0.22)';
         ctx.fillRect(4, 10, w * 0.46, h - 20);
-        ctx.fillStyle = 'rgba(94, 234, 212, 0.16)';
+        ctx.fillStyle = 'rgba(94, 139, 255, 0.16)';
         ctx.fillRect(w * 0.52, 10, w * 0.44, h - 20);
-        ctx.fillStyle = '#ffb84d';
+        ctx.fillStyle = EB_HOT;
         ctx.fillText('MID (L+R)', w * 0.27, h * 0.55);
-        ctx.fillStyle = '#5eead4';
+        ctx.fillStyle = EB_MID;
         ctx.fillText('SIDE (L-R)', w * 0.74, h * 0.55);
       } else if (slot.type === 'splitter_lh') {
         const x = toConsoleNorm(LOG_FREQ_DEF, pr.crossover || 210) * w;
-        ctx.fillStyle = 'rgba(245, 158, 11, 0.14)';
+        ctx.fillStyle = 'rgba(45, 91, 255, 0.20)';
         ctx.fillRect(0, 6, x, h - 12);
-        ctx.fillStyle = 'rgba(94, 234, 212, 0.14)';
+        ctx.fillStyle = 'rgba(94, 139, 255, 0.14)';
         ctx.fillRect(x, 6, w - x, h - 12);
-        ctx.strokeStyle = '#ffb84d';
-        ctx.beginPath();
-        ctx.moveTo(x, 4);
-        ctx.lineTo(x, h - 4);
-        ctx.stroke();
-        ctx.fillStyle = '#ffb84d';
+        ctx.strokeStyle = EB_MID;
+        ctx.beginPath(); ctx.moveTo(x, 4); ctx.lineTo(x, h - 4); ctx.stroke();
+        ctx.fillStyle = EB_HOT;
         ctx.fillText('LOWS', x * 0.5, h * 0.55);
-        ctx.fillStyle = '#5eead4';
+        ctx.fillStyle = EB_MID;
         ctx.fillText('HIGHS', x + (w - x) * 0.5, h * 0.55);
       } else {
         const x1 = toConsoleNorm(LOG_FREQ_DEF, pr.low || 210) * w;
         const x2 = Math.max(x1 + 10, toConsoleNorm(LOG_FREQ_DEF, pr.high || 1000) * w);
-        ctx.fillStyle = 'rgba(245, 158, 11, 0.14)';
+        ctx.fillStyle = 'rgba(45, 91, 255, 0.22)';
         ctx.fillRect(0, 6, x1, h - 12);
-        ctx.fillStyle = 'rgba(232, 111, 44, 0.14)';
+        ctx.fillStyle = 'rgba(94, 139, 255, 0.16)';
         ctx.fillRect(x1, 6, x2 - x1, h - 12);
-        ctx.fillStyle = 'rgba(94, 234, 212, 0.14)';
+        ctx.fillStyle = 'rgba(160, 192, 255, 0.14)';
         ctx.fillRect(x2, 6, w - x2, h - 12);
-        ctx.strokeStyle = '#ffb84d';
+        ctx.strokeStyle = EB_MID;
         ctx.beginPath();
-        ctx.moveTo(x1, 4);
-        ctx.lineTo(x1, h - 4);
-        ctx.moveTo(x2, 4);
-        ctx.lineTo(x2, h - 4);
+        ctx.moveTo(x1, 4); ctx.lineTo(x1, h - 4);
+        ctx.moveTo(x2, 4); ctx.lineTo(x2, h - 4);
         ctx.stroke();
-        ctx.fillStyle = '#ffb84d';
+        ctx.fillStyle = EB_HOT;
         ctx.fillText('LOW', x1 * 0.5, h * 0.55);
-        ctx.fillStyle = '#ffa366';
+        ctx.fillStyle = '#b8d0ff';
         ctx.fillText('MID', (x1 + x2) * 0.5, h * 0.55);
-        ctx.fillStyle = '#5eead4';
+        ctx.fillStyle = EB_MID;
         ctx.fillText('HIGH', x2 + (w - x2) * 0.5, h * 0.55);
       }
     }
@@ -1711,15 +1712,38 @@ export function mountAnalogConsole(controller, opts = {}) {
   modeToggle.setAttribute('role', 'tablist');
   modeToggle.setAttribute('aria-label', 'EVO View Mode');
 
-  const btnCreature = el('button', 'mode-btn active');
+  const btnCreature = el('button', 'mode-btn active', 'CREATURE');
   btnCreature.type = 'button';
-  btnCreature.innerHTML = '<span class="mode-dot"></span>Creature';
-  const btnConsole = el('button', 'mode-btn');
+  const btnConsole = el('button', 'mode-btn', 'CONSOLE');
   btnConsole.type = 'button';
-  btnConsole.innerHTML = '<span class="mode-dot"></span>Analog Console';
   modeToggle.appendChild(btnCreature);
   modeToggle.appendChild(btnConsole);
   document.body.appendChild(modeToggle);
+
+  // Porthole Bezel Ring Overlay (z-index 43 above #glCanvas inside SYNTH center plate)
+  const portholeBezel = el('div');
+  portholeBezel.id = 'acPortholeBezel';
+  portholeBezel.setAttribute('aria-hidden', 'true');
+  portholeBezel.appendChild(el('div', 'porthole-ring-layer'));
+  portholeBezel.appendChild(el('span', 'porthole-plaque-txt top', 'CROWN'));
+  portholeBezel.appendChild(el('span', 'porthole-plaque-txt bot', '\u2199 CORE'));
+  document.body.appendChild(portholeBezel);
+
+  let portholeStageRef = null;
+  let whisperDockRef = null;
+  let hwSurface = null;
+
+  function syncPortholeState() {
+    const hidePorthole = activeTab !== 'osc';
+    document.body.classList.toggle('console-porthole-hidden', hidePorthole);
+    if (whisperDockRef) whisperDockRef.classList.toggle('visible', activeTab !== 'osc');
+    if (isConsoleActive() && !hidePorthole && portholeStageRef) {
+      syncPortholeGeometry(portholeStageRef);
+    }
+  }
+
+  let hdrBtnCreature = null;
+  let hdrBtnConsole = null;
 
   function setViewMode(mode) {
     const isCon = mode === 'console';
@@ -1727,11 +1751,18 @@ export function mountAnalogConsole(controller, opts = {}) {
     document.body.classList.toggle('console-mode', isCon);
     btnCreature.classList.toggle('active', !isCon);
     btnConsole.classList.toggle('active', isCon);
+    if (hdrBtnCreature) hdrBtnCreature.classList.toggle('active', !isCon);
+    if (hdrBtnConsole) hdrBtnConsole.classList.toggle('active', isCon);
+    syncPortholeState();
     if (isCon) {
       controller.awaken(true);
       syncControlsFromPatch();
       renderFxTab();
       renderMatrixTab();
+      requestAnimationFrame(() => {
+        if (portholeStageRef) syncPortholeGeometry(portholeStageRef);
+        if (hwSurface) hwSurface.refreshButtons();
+      });
       scheduleRedrawCanvases();
     }
   }
@@ -1749,28 +1780,39 @@ export function mountAnalogConsole(controller, opts = {}) {
   defsSvg.style.position = 'absolute';
   defsSvg.innerHTML =
     '<defs>' +
-    '<radialGradient id="acKnobGrad" cx="35%" cy="30%" r="70%">' +
-    '<stop offset="0%" stop-color="#473f37"/>' +
-    '<stop offset="55%" stop-color="#221e1a"/>' +
-    '<stop offset="100%" stop-color="#0e0c0a"/>' +
-    '</radialGradient>' +
+    '<filter id="segBloom" x="-150%" y="-150%" width="400%" height="400%">' +
+    '<feGaussianBlur stdDeviation="1.9" result="b"/>' +
+    '<feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>' +
+    '</filter>' +
     '</defs>';
   root.appendChild(defsSvg);
 
-  root.appendChild(el('div', 'ac-wood-rail left'));
+  function buildRackEar(id, side) {
+    const ear = el('div', 'ac-rack-ear' + (side === 'right' ? ' right' : ''));
+    ear.id = id;
+    [['top', '18px'], ['top', '152px'], ['bottom', '152px'], ['bottom', '18px']].forEach(([edge, val]) => {
+      const slot = el('span', 'ear-slot');
+      slot.style[edge] = val;
+      slot.appendChild(el('span', 'torx-screw ear'));
+      ear.appendChild(slot);
+    });
+    return ear;
+  }
+
+  root.appendChild(buildRackEar('earL', 'left'));
   const chassis = el('div', 'ac-chassis');
   root.appendChild(chassis);
-  root.appendChild(el('div', 'ac-wood-rail right'));
+  root.appendChild(buildRackEar('earR', 'right'));
   document.body.appendChild(root);
 
-  // Header bar
-  const header = el('header', 'ac-header');
-  const brand = el('div', 'ac-brand');
-  brand.appendChild(el('span', 'ac-brand-title', 'EVO'));
-  brand.appendChild(el('span', 'ac-brand-sub', 'Analog II'));
+  // Header bar (locked 38px Direction C Stainless + Carbon Trim)
+  const header = el('header', 'ac-header carbon-trim');
+  const brand = el('div', 'brand-plate');
+  brand.appendChild(el('b', '', 'EVO'));
+  brand.appendChild(el('span', '', 'STAINLESS CONSOLE'));
   header.appendChild(brand);
 
-  const tabBar = el('nav', 'ac-tabs');
+  const tabBar = el('nav', 'ac-tabs tabs-well');
   const tabDefs = [
     { id: 'osc', label: 'SYNTH' },
     { id: 'mix', label: 'LEVELS' },
@@ -1782,7 +1824,7 @@ export function mountAnalogConsole(controller, opts = {}) {
   const tabPanes = {};
 
   tabDefs.forEach((t) => {
-    const b = el('button', 'ac-tab-btn' + (t.id === activeTab ? ' active' : ''), t.label);
+    const b = el('button', 'ac-tab-btn hw-btn' + (t.id === activeTab ? ' active' : ''), t.label);
     b.type = 'button';
     b.addEventListener('click', () => {
       if (activeTab !== t.id) finishHostDrags();
@@ -1791,8 +1833,10 @@ export function mountAnalogConsole(controller, opts = {}) {
         tabButtons[k].classList.toggle('active', k === activeTab);
         tabPanes[k].classList.toggle('active', k === activeTab);
       });
+      syncPortholeState();
       if (activeTab === 'fx') renderFxTab();
       if (activeTab === 'matrix') renderMatrixTab();
+      if (hwSurface) requestAnimationFrame(() => hwSurface.refreshButtons());
       scheduleRedrawCanvases();
     });
     tabButtons[t.id] = b;
@@ -1801,14 +1845,23 @@ export function mountAnalogConsole(controller, opts = {}) {
   header.appendChild(tabBar);
 
   const headerTools = el('div', 'ac-header-tools');
-  const voicesPill = el('div', 'ac-readout-pill');
-  voicesPill.innerHTML = '<span>VOX</span>0/16';
-  const bpmPill = el('div', 'ac-readout-pill');
-  bpmPill.innerHTML = '<span>BPM</span>120';
 
-  const holdBtn = el('button', 'ac-btn', 'Hold C2');
+  const voxWrap = el('div', 'hdr-metric');
+  voxWrap.appendChild(el('span', 'hdr-lbl', 'VOX'));
+  const voicesPill = el('span', 'disp-well seven-seg-box');
+  setSevenSeg(voicesPill, '00', { h: 10.5, slots: 2 });
+  voxWrap.appendChild(voicesPill);
+
+  const bpmWrap = el('div', 'hdr-metric');
+  bpmWrap.appendChild(el('span', 'hdr-lbl', 'BPM'));
+  const bpmPill = el('span', 'disp-well seven-seg-box');
+  setSevenSeg(bpmPill, '120.0', { h: 10.5, slots: 4 });
+  bpmWrap.appendChild(bpmPill);
+
+  const holdBtn = el('button', 'hw-btn', 'HOLD C2');
   holdBtn.type = 'button';
   function syncConsoleHold(active) {
+    holdBtn.classList.toggle('lit', active);
     holdBtn.classList.toggle('active', active);
     holdBtn.setAttribute('aria-pressed', String(active));
   }
@@ -1816,20 +1869,31 @@ export function mountAnalogConsole(controller, opts = {}) {
   controller.onHoldChange(syncConsoleHold);
   holdBtn.addEventListener('click', () => controller.toggleHoldLatch());
 
-  const undoBtn = el('button', 'ac-btn', 'Undo');
+  const undoBtn = el('button', 'hw-btn', 'UNDO');
   undoBtn.type = 'button';
   undoBtn.addEventListener('click', () => { controller.undo(); });
 
-  const initBtn = el('button', 'ac-btn', 'Init');
+  const initBtn = el('button', 'hw-btn', 'INIT');
   initBtn.type = 'button';
   initBtn.title = 'Reset patch to starting sound';
   initBtn.addEventListener('click', () => { controller.submitSentence('init patch', { force: true }); });
 
-  headerTools.appendChild(voicesPill);
-  headerTools.appendChild(bpmPill);
+  const hdrModeWell = el('div', 'tabs-well');
+  hdrBtnCreature = el('button', 'hw-btn', 'CREATURE');
+  hdrBtnCreature.type = 'button';
+  hdrBtnCreature.addEventListener('click', () => setViewMode('creature'));
+  hdrBtnConsole = el('button', 'hw-btn active', 'CONSOLE');
+  hdrBtnConsole.type = 'button';
+  hdrBtnConsole.addEventListener('click', () => setViewMode('console'));
+  hdrModeWell.appendChild(hdrBtnCreature);
+  hdrModeWell.appendChild(hdrBtnConsole);
+
+  headerTools.appendChild(voxWrap);
+  headerTools.appendChild(bpmWrap);
   headerTools.appendChild(holdBtn);
   headerTools.appendChild(undoBtn);
   headerTools.appendChild(initBtn);
+  headerTools.appendChild(hdrModeWell);
   header.appendChild(headerTools);
   chassis.appendChild(header);
 
@@ -1843,221 +1907,228 @@ export function mountAnalogConsole(controller, opts = {}) {
     workspace.appendChild(pane);
   });
 
-  // Tab 1, OSC
+  let centerWhisperEcho = null;
+
+  // Tab 1, SYNTH (Direction C 3-Column Dark Gunmetal Stainless Layout + Keybed Plate)
   function buildOscTab() {
     const pane = tabPanes.osc;
-    const topRow = el('div', 'ac-osc-top');
+    const triGrid = el('div', 'tri-grid');
 
-    // 1. SUB Strip
-    const subCard = el('div', 'ac-card');
-    const subHead = el('div', 'ac-card-head');
-    subHead.appendChild(createLedBtn('sub.on', (on) => { subCard.classList.toggle('dimmed', !on); }));
-    subHead.appendChild(el('span', 'ac-card-title', 'SUB'));
-    subCard.appendChild(subHead);
-    const subBody = el('div', 'ac-card-body ac-strip-col');
-    subBody.appendChild(createSelect('sub.shape', paramMap.get('sub.shape').enum));
-    subBody.appendChild(createKnob({ id: 'sub.oct', label: 'OCT', size: 34 }));
-    subBody.appendChild(createKnob({ id: 'sub.pan', label: 'PAN', size: 34 }));
-    subBody.appendChild(createKnob({ id: 'sub.level', label: 'LVL', size: 36 }));
-    const subRawBtn = createToggleBtn('sub.directOut', 'RAW OUT', 'mini');
-    subRawBtn.title = 'Route Sub straight to output, bypassing filters';
-    subBody.appendChild(subRawBtn);
-    subCard.appendChild(subBody);
-    subCard.classList.toggle('dimmed', !getPath(getPatch(), 'sub.on'));
-    controlBindings.push({ id: 'sub.on.dim', sync: () => { subCard.classList.toggle('dimmed', !getPath(getPatch(), 'sub.on')); } });
-    topRow.appendChild(subCard);
+    // === LEFT WING: WINGS (Osc A/B/C Ribbons & Milled Deck) + CORE (Sub/Noise/Analog) ===
+    const leftCol = el('div', 'wing-col');
 
-    // 2-4. OSC A, OSC B, OSC C Cards
+    const plateWings = el('section', 'steel-plate');
+    plateWings.id = 'plateWings';
+    plateWings.style.flex = '1.44';
+    addCornerScrews(plateWings);
+
+    const wHd = el('div', 'q-hd');
+    wHd.appendChild(el('span', 'zone-pill', 'WINGS'));
+    wHd.appendChild(el('span', 'q-title', 'HARMONIC VOICES & WARP'));
+    wHd.appendChild(el('span', 'q-groove'));
+    const activeOscBadge = el('span', 'zone-pill sm', 'OSC A');
+    wHd.appendChild(activeOscBadge);
+    plateWings.appendChild(wHd);
+
+    const wBd = el('div', 'q-bd');
+    let activeOsc = 'A';
+    const oscRibbons = {};
+    const oscDecks = {};
+
+    function selectOsc(letter) {
+      activeOsc = letter;
+      activeOscBadge.textContent = 'OSC ' + letter;
+      ['A', 'B', 'C'].forEach((k) => {
+        if (oscRibbons[k]) oscRibbons[k].classList.toggle('sel', k === activeOsc);
+        if (oscDecks[k]) oscDecks[k].style.display = k === activeOsc ? 'flex' : 'none';
+      });
+    }
+
     ['A', 'B', 'C'].forEach((letter) => {
       const m = 'osc' + letter;
-      const card = el('div', 'ac-card');
-      const head = el('div', 'ac-card-head');
-      head.appendChild(createLedBtn(m + '.on', (on) => { card.classList.toggle('dimmed', !on); }));
-      head.appendChild(el('span', 'ac-card-title', 'OSC ' + letter));
+      const ribbon = el('div', 'v-ribbon' + (letter === activeOsc ? ' sel' : ''));
+      ribbon.addEventListener('click', (e) => {
+        if (e.target && e.target.tagName === 'SELECT') return;
+        selectOsc(letter);
+      });
+      ribbon.appendChild(createToggle3d(m + '.on', '', (on) => { ribbon.classList.toggle('off', !on); }));
+      const oscLbl = el('span', 'engraved v-osc-lbl', 'OSC ' + letter);
+      oscLbl.style.fontSize = '8px';
+      ribbon.appendChild(oscLbl);
+
       const wtSel = createSelect(
         m + '.wavetable',
         schema.catalogs.wavetables.map((w) => ({ value: w.id, label: w.name })),
       );
-      wtSel.style.flex = '1';
-      wtSel.style.minWidth = '0';
-      head.appendChild(wtSel);
-      const rtSel = createSelect(m + '.route', paramMap.get(m + '.route').enum);
-      rtSel.style.width = '54px';
-      head.appendChild(rtSel);
-      card.appendChild(head);
+      wtSel.addEventListener('focus', () => selectOsc(letter));
+      ribbon.appendChild(wtSel);
 
-      const body = el('div', 'ac-card-body');
-      const scopeWell = el('div', 'ac-scope-well ac-osc-scope');
+      const scopeWell = el('div', 'disp-well scope-glow');
+      scopeWell.style.height = '23px';
       const cv = document.createElement('canvas');
       scopeWell.appendChild(cv);
-      body.appendChild(scopeWell);
+      ribbon.appendChild(scopeWell);
       const oscDraw = () => { if (activeTab === 'osc') drawOscCanvas(cv, m); };
       liveOscDrawers[m] = oscDraw;
       canvasDrawers.push(oscDraw);
 
-      const pitchRow = el('div', 'ac-pitch-row');
-      pitchRow.appendChild(createNumPill(m + '.oct', 'OCT'));
-      pitchRow.appendChild(createNumPill(m + '.semi', 'SEMI'));
-      pitchRow.appendChild(createNumPill(m + '.fine', 'FINE'));
-      pitchRow.appendChild(createNumPill(m + '.coarse', 'CRS'));
-      body.appendChild(pitchRow);
+      const syncOff = () => { ribbon.classList.toggle('off', !getPath(getPatch(), m + '.on')); };
+      syncOff();
+      controlBindings.push({ id: m + '.on.dim', sync: syncOff });
+      oscRibbons[letter] = ribbon;
+      wBd.appendChild(ribbon);
+    });
 
-      const knobRow = el('div', 'ac-osc-knob-grid');
-      knobRow.appendChild(createKnob({ id: m + '.wtPos', label: 'WAVE', size: 26, compact: true }));
-      knobRow.appendChild(createKnob({ id: m + '.unison.count', label: 'UNI', size: 26, compact: true }));
-      knobRow.appendChild(createKnob({ id: m + '.unison.detune', label: 'DET', size: 26, compact: true }));
-      knobRow.appendChild(createKnob({ id: m + '.unison.blend', label: 'MIX', size: 26, compact: true }));
-      knobRow.appendChild(createKnob({ id: m + '.unison.width', label: 'WDT', size: 26, compact: true }));
-      knobRow.appendChild(createKnob({ id: m + '.pan', label: 'PAN', size: 26, compact: true }));
-      knobRow.appendChild(createKnob({ id: m + '.level', label: 'LVL', size: 26, compact: true }));
-      body.appendChild(knobRow);
+    ['A', 'B', 'C'].forEach((letter) => {
+      const m = 'osc' + letter;
+      const deck = el('div', 'v-milled');
+      deck.style.display = letter === activeOsc ? 'flex' : 'none';
 
-      const warpStrip = el('div', 'ac-warp-strip');
+      const pitchBar = el('div', 'v-pitch-bar');
+      const pills = el('div', 'v-pitch-pills');
+      pills.appendChild(createNumPill(m + '.oct', 'OCT', 1));
+      pills.appendChild(createNumPill(m + '.semi', 'SEMI', 2));
+      pills.appendChild(createNumPill(m + '.fine', 'FINE', 2));
+      pills.appendChild(createNumPill(m + '.coarse', 'CRS', 2));
+      pitchBar.appendChild(pills);
+      const rtSel = createSelect(m + '.route', paramMap.get(m + '.route').enum);
+      rtSel.style.width = '56px';
+      pitchBar.appendChild(rtSel);
+      deck.appendChild(pitchBar);
+
+      const kRow = el('div', 'k-row');
+      kRow.appendChild(createKnob({ id: m + '.wtPos', label: 'WAVE', size: 19 }));
+      kRow.appendChild(createKnob({ id: m + '.unison.count', label: 'UNI', size: 19 }));
+      kRow.appendChild(createKnob({ id: m + '.unison.detune', label: 'DET', size: 19 }));
+      kRow.appendChild(createKnob({ id: m + '.unison.blend', label: 'MIX', size: 19 }));
+      kRow.appendChild(createKnob({ id: m + '.unison.width', label: 'WDT', size: 19 }));
+      kRow.appendChild(createKnob({ id: m + '.pan', label: 'PAN', size: 19 }));
+      kRow.appendChild(createKnob({ id: m + '.level', label: 'LVL', size: 19 }));
+      deck.appendChild(kRow);
+
+      const warpGrid = el('div', 'v-warp-grid');
       [1, 2].forEach((wIdx) => {
-        const wRow = el('div', 'ac-warp-row');
-        wRow.appendChild(el('span', 'ac-warp-tag', 'W' + wIdx));
-        wRow.appendChild(
-          createSelect(
-            m + '.warp' + wIdx + '.mode',
-            schema.catalogs.warpModes.map((wm) => wm.id),
-          ),
-        );
-        wRow.appendChild(createSelect(m + '.warp' + wIdx + '.source', paramMap.get(m + '.warp' + wIdx + '.source').enum));
-        wRow.appendChild(createKnob({ id: m + '.warp' + wIdx + '.amount', size: 26, compact: true, color: '#e86f2c' }));
-        warpStrip.appendChild(wRow);
+        const cell = el('div', 'v-warp-cell');
+        cell.appendChild(el('span', 'zone-pill sm', 'W' + wIdx));
+        const modeSel = createSelect(m + '.warp' + wIdx + '.mode', schema.catalogs.warpModes.map((wm) => wm.id));
+        modeSel.style.flex = '1.15';
+        cell.appendChild(modeSel);
+        const srcSel = createSelect(m + '.warp' + wIdx + '.source', paramMap.get(m + '.warp' + wIdx + '.source').enum);
+        srcSel.style.flex = '0.85';
+        cell.appendChild(srcSel);
+        cell.appendChild(createKnob({ id: m + '.warp' + wIdx + '.amount', size: 17, noReadout: true }));
+        warpGrid.appendChild(cell);
       });
-      body.appendChild(warpStrip);
-
-      card.appendChild(body);
-      card.classList.toggle('dimmed', !getPath(getPatch(), m + '.on'));
-      controlBindings.push({ id: m + '.on.dim', sync: () => { card.classList.toggle('dimmed', !getPath(getPatch(), m + '.on')); } });
-      topRow.appendChild(card);
+      deck.appendChild(warpGrid);
+      oscDecks[letter] = deck;
+      wBd.appendChild(deck);
     });
 
-    // 5. NOISE Strip
-    const noiseCard = el('div', 'ac-card');
-    const noiseHead = el('div', 'ac-card-head');
-    noiseHead.appendChild(createLedBtn('noise.on', (on) => { noiseCard.classList.toggle('dimmed', !on); }));
-    noiseHead.appendChild(el('span', 'ac-card-title', 'NOISE'));
-    noiseCard.appendChild(noiseHead);
-    const noiseBody = el('div', 'ac-card-body ac-strip-col');
-    noiseBody.appendChild(createSelect('noise.sample', schema.catalogs.noises.map((n) => n.id)));
-    noiseBody.appendChild(createKnob({ id: 'noise.pitch', label: 'PITCH', size: 34 }));
-    noiseBody.appendChild(createKnob({ id: 'noise.pan', label: 'PAN', size: 34 }));
-    noiseBody.appendChild(createKnob({ id: 'noise.level', label: 'LVL', size: 36 }));
-    const noiseBtns = el('div');
-    noiseBtns.style.cssText = 'display:flex;gap:3px;';
+    plateWings.appendChild(wBd);
+    leftCol.appendChild(plateWings);
+
+    // CORE Plate: Sub + Noise + Analog Stage
+    const plateCore = el('section', 'steel-plate');
+    plateCore.id = 'plateCore';
+    plateCore.style.flex = '0.78';
+    addCornerScrews(plateCore);
+
+    const cHd = el('div', 'q-hd');
+    cHd.appendChild(el('span', 'zone-pill', 'CORE'));
+    cHd.appendChild(el('span', 'q-title', 'SUB \u00b7 NOISE \u00b7 ANALOG STAGE'));
+    cHd.appendChild(el('span', 'q-groove'));
+    plateCore.appendChild(cHd);
+
+    const cBd = el('div', 'q-bd');
+    const cTopRow = el('div');
+    cTopRow.style.cssText = 'display:flex;gap:3px;align-items:center;justify-content:space-between;';
+    cTopRow.appendChild(createToggle3d('sub.on', 'SUB'));
+    const subShapeSel = createSelect('sub.shape', paramMap.get('sub.shape').enum);
+    subShapeSel.style.width = '54px';
+    cTopRow.appendChild(subShapeSel);
+    cTopRow.appendChild(createNumPill('sub.oct', 'OCT', 1));
+    const subRawBtn = createToggleBtn('sub.directOut', 'RAW', 'mini');
+    subRawBtn.title = 'Route Sub straight to output, bypassing filters';
+    cTopRow.appendChild(subRawBtn);
+    cTopRow.appendChild(createToggle3d('noise.on', 'NS'));
+    const noiseSel = createSelect('noise.sample', schema.catalogs.noises.map((n) => n.id));
+    noiseSel.style.width = '60px';
+    cTopRow.appendChild(noiseSel);
     const noiseTrackBtn = createToggleBtn('noise.keyTrack', 'KEY', 'mini');
-    noiseTrackBtn.title = 'Follow played MIDI note pitch';
     const noiseShotBtn = createToggleBtn('noise.oneShot', 'HIT', 'mini');
-    noiseShotBtn.title = 'Single noise hit per note';
-    noiseBtns.appendChild(noiseTrackBtn);
-    noiseBtns.appendChild(noiseShotBtn);
-    noiseBody.appendChild(noiseBtns);
-    noiseCard.appendChild(noiseBody);
-    noiseCard.classList.toggle('dimmed', !getPath(getPatch(), 'noise.on'));
-    controlBindings.push({ id: 'noise.on.dim', sync: () => { noiseCard.classList.toggle('dimmed', !getPath(getPatch(), 'noise.on')); } });
-    topRow.appendChild(noiseCard);
+    cTopRow.appendChild(noiseTrackBtn);
+    cTopRow.appendChild(noiseShotBtn);
+    cBd.appendChild(cTopRow);
 
-    // 6. FILTER 1 & 2 Dual-Tab Card
-    const fltCard = el('div', 'ac-card');
-    const fltHead = el('div', 'ac-card-head');
-    const fltTabs = el('div', 'ac-flt-tabs');
-    const fltBodies = {};
-    const fltTabBtns = {};
+    const cKnobs = el('div', 'k-row');
+    cKnobs.appendChild(createKnob({ id: 'sub.level', label: 'SUB LVL', size: 20 }));
+    cKnobs.appendChild(createKnob({ id: 'noise.pitch', label: 'NS PITCH', size: 20 }));
+    cKnobs.appendChild(createKnob({ id: 'noise.level', label: 'NS LVL', size: 20 }));
+    cKnobs.appendChild(createKnob({ id: 'analog.drift', label: 'DRIFT', size: 20 }));
+    cKnobs.appendChild(createKnob({ id: 'analog.warmth', label: 'WARMTH', size: 20 }));
+    cKnobs.appendChild(createKnob({ id: 'analog.envCurve', label: 'RC ENV', size: 20 }));
+    cBd.appendChild(cKnobs);
+    plateCore.appendChild(cBd);
+    leftCol.appendChild(plateCore);
+    triGrid.appendChild(leftCol);
 
-    [1, 2].forEach((n) => {
-      const tb = el('button', 'ac-flt-tab' + (n === activeFilter ? ' active' : ''));
-      tb.type = 'button';
-      tb.appendChild(createLedBtn('filter' + n + '.on', null, 'teal'));
-      tb.appendChild(document.createTextNode('F' + n));
-      tb.addEventListener('click', () => {
-        activeFilter = n;
-        [1, 2].forEach((k) => {
-          fltTabBtns[k].classList.toggle('active', k === activeFilter);
-          fltBodies[k].style.display = k === activeFilter ? 'flex' : 'none';
-        });
-        scheduleRedrawCanvases();
-      });
-      fltTabBtns[n] = tb;
-      fltTabs.appendChild(tb);
+    // === CENTER SPECIMEN PORTHOLE (+15% Scaled) + WHISPER + 8 MACRO PATCHBUS ===
+    const plateCenter = el('section', 'steel-plate center-plate');
+    plateCenter.id = 'plateCenter';
+    addCornerScrews(plateCenter);
+
+    const ctrHd = el('div', 'center-hd');
+    ctrHd.appendChild(el('span', 'q-title', 'SPECIMEN PORTHOLE'));
+    ctrHd.appendChild(el('span', 'q-groove'));
+    ctrHd.appendChild(el('span', 'zone-pill sm', 'LIVE 3D'));
+    plateCenter.appendChild(ctrHd);
+
+    const portholeStage = el('div', 'porthole-stage');
+    portholeStage.appendChild(el('div', 'porthole-aperture'));
+    portholeStageRef = portholeStage;
+    plateCenter.appendChild(portholeStage);
+
+    const cWhisper = el('form', 'c-whisper');
+    cWhisper.autocomplete = 'off';
+    const cwLcd = el('div', 'disp-well scope-glow cw-lcd');
+    const cwRow = el('div', 'cw-form');
+    cwRow.appendChild(el('span', 'cw-prompt-glyph', '>'));
+    const cwInput = el('input', 'cw-input');
+    cwInput.type = 'text';
+    cwInput.placeholder = 'RAISE CRYSTAL RESONANCE, WIDEN WINGS_';
+    cwRow.appendChild(cwInput);
+    cwLcd.appendChild(cwRow);
+    centerWhisperEcho = el('div', 'cw-echo', 'SPECTRAL RINGS ACTIVE \u00b7 TOUCH PORTHOLE');
+    cwLcd.appendChild(centerWhisperEcho);
+    cWhisper.appendChild(cwLcd);
+    const morphBtn = el('button', 'hw-btn morph', 'MORPH');
+    morphBtn.type = 'submit';
+    cWhisper.appendChild(morphBtn);
+    cWhisper.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const txt = cwInput.value.trim();
+      if (!txt) return;
+      cwInput.value = '';
+      controller.submitSentence(txt);
     });
-    fltHead.appendChild(fltTabs);
+    plateCenter.appendChild(cWhisper);
 
-    const serParBtn = el('button', 'ac-btn mini', 'SER');
-    serParBtn.type = 'button';
-    serParBtn.title = 'Toggle Series / Parallel filter routing';
-    function syncSerPar() {
-      const isPar = getPath(getPatch(), 'filters.routing') === 'parallel';
-      serParBtn.textContent = isPar ? 'PAR' : 'SER';
-      serParBtn.classList.toggle('active', isPar);
-    }
-    serParBtn.addEventListener('click', () => {
-      const next = getPath(getPatch(), 'filters.routing') === 'parallel' ? 'series' : 'parallel';
-      commitInstantParam('filters.routing', next);
-    });
-    syncSerPar();
-    controlBindings.push({ id: 'filters.routing', sync: syncSerPar });
-    fltHead.appendChild(serParBtn);
-    fltCard.appendChild(fltHead);
+    const macroMilled = el('div', 'macro-milled');
+    const macHdr = el('div');
+    macHdr.style.cssText = 'display:flex;align-items:center;gap:6px;padding:0 2px;';
+    const macTitle = el('span', 'q-title', '8 MACRO PATCHBUS');
+    macTitle.style.fontSize = '7.4px';
+    macHdr.appendChild(macTitle);
+    macHdr.appendChild(el('span', 'q-groove'));
+    const hostSub = el('span', 'engraved-sub', 'HOST 1\u20138');
+    hostSub.style.fontSize = '6.6px';
+    macHdr.appendChild(hostSub);
+    macroMilled.appendChild(macHdr);
 
-    const builtFilterTypes =
-      paramMap.get('filter1.type').builtValues || schema.catalogs.filterTypes.map((f) => f.id);
-    [1, 2].forEach((n) => {
-      const m = 'filter' + n;
-      const body = el('div', 'ac-card-body');
-      body.style.display = n === activeFilter ? 'flex' : 'none';
-      const typeRow = el('div');
-      typeRow.style.cssText = 'display:flex;gap:4px;align-items:center;';
-      const tSel = createSelect(m + '.type', builtFilterTypes);
-      tSel.style.flex = '1';
-      typeRow.appendChild(tSel);
-      const cleanBtn = createToggleBtn(m + '.driveClean', 'CLN', 'mini');
-      cleanBtn.title = 'Clean filter drive';
-      typeRow.appendChild(cleanBtn);
-      body.appendChild(typeRow);
-
-      const scopeWell = el('div', 'ac-scope-well ac-flt-scope');
-      const cv = document.createElement('canvas');
-      scopeWell.appendChild(cv);
-      body.appendChild(scopeWell);
-      const fltDraw = () => {
-        if (activeTab === 'osc' && activeFilter === n) {
-          const flt = getPatch()[m];
-          drawFilterCanvas(cv, flt, !!flt.on, m);
-        }
-      };
-      liveFilterDrawers[n] = fltDraw;
-      canvasDrawers.push(fltDraw);
-
-      const kGrid = el('div', 'ac-flt-knobs');
-      kGrid.appendChild(createKnob({ id: m + '.cutoff', label: 'CUT', size: 32, color: '#5eead4' }));
-      kGrid.appendChild(createKnob({ id: m + '.res', label: 'RES', size: 32, color: '#5eead4' }));
-      kGrid.appendChild(createKnob({ id: m + '.drive', label: 'DRV', size: 32, color: '#e86f2c' }));
-      kGrid.appendChild(createKnob({ id: m + '.fat', label: 'BODY', size: 32, color: '#e86f2c' }));
-      kGrid.appendChild(createKnob({ id: m + '.pan', label: 'PAN', size: 30 }));
-      kGrid.appendChild(createKnob({ id: m + '.mix', label: 'MIX', size: 30 }));
-      kGrid.appendChild(createKnob({ id: m + '.level', label: 'LVL', size: 30 }));
-      body.appendChild(kGrid);
-
-      fltBodies[n] = body;
-      fltCard.appendChild(body);
-    });
-    topRow.appendChild(fltCard);
-    pane.appendChild(topRow);
-
-    // Middle row: 8 macros, ENV 1-4, LFO 1-10
-    const midRow = el('div', 'ac-osc-mid');
-
-    // 1. 8 Macros Card
-    const macCard = el('div', 'ac-card');
-    const macHead = el('div', 'ac-card-head');
-    macHead.appendChild(el('span', 'ac-card-title', 'MACROS 1-8'));
-    macCard.appendChild(macHead);
-    const macBody = el('div', 'ac-card-body');
+    const macroTraits = ['CROWN', 'CROWN', 'CORE', 'HALO', 'CROWN', 'WINGS', 'HALO', 'WINGS'];
     const macGrid = el('div', 'ac-macro-grid');
     for (let i = 1; i <= 8; i++) {
-      const mk = createKnob({ id: 'macro' + i + '.value', label: 'M' + i, size: 34, color: '#f59e0b' });
+      const mk = createKnob({ id: 'macro' + i + '.value', label: 'M' + i, trait: macroTraits[i - 1], size: 18 });
       const mkLbl = mk.querySelector('.ac-knob-label');
       if (mkLbl) {
         mkLbl.style.cursor = 'grab';
@@ -2072,53 +2143,210 @@ export function mountAnalogConsole(controller, opts = {}) {
       }
       macGrid.appendChild(mk);
     }
-    macBody.appendChild(macGrid);
-    macCard.appendChild(macBody);
-    midRow.appendChild(macCard);
+    macroMilled.appendChild(macGrid);
+    plateCenter.appendChild(macroMilled);
+    triGrid.appendChild(plateCenter);
 
-    // 2. ENV 1-4 Card
-    const envCard = el('div', 'ac-card');
-    const envHead = el('div', 'ac-card-head');
-    envHead.appendChild(el('span', 'ac-card-title', 'ENV'));
-    const envSubtabs = el('div', 'ac-subtabs');
-    const envTabBtns = {};
+    // === RIGHT WING: CROWN (Dual Filter Aperture) + HALO (14 Modulators) ===
+    const rightCol = el('div', 'wing-col');
+
+    const plateCrown = el('section', 'steel-plate');
+    plateCrown.id = 'plateCrown';
+    plateCrown.style.flex = '1.03';
+    addCornerScrews(plateCrown);
+
+    const crHd = el('div', 'q-hd');
+    crHd.appendChild(el('span', 'zone-pill', 'CROWN'));
+    crHd.appendChild(el('span', 'q-title', 'DUAL FILTER APERTURE'));
+    crHd.appendChild(el('span', 'q-groove'));
+
+    const fltBodies = {};
+    const fltPills = {};
+    const fltSelects = {};
+    const fltClnBtns = {};
+
+    function focusFilter(n) {
+      activeFilter = n;
+      [1, 2].forEach((k) => {
+        if (fltPills[k]) fltPills[k].classList.toggle('active', k === activeFilter);
+        if (fltSelects[k]) fltSelects[k].classList.toggle('focused-flt', k === activeFilter);
+        if (fltClnBtns[k]) fltClnBtns[k].style.display = k === activeFilter ? 'inline-flex' : 'none';
+        if (fltBodies[k]) fltBodies[k].style.display = k === activeFilter ? 'grid' : 'none';
+      });
+      scheduleRedrawCanvases();
+    }
+
+    const crToggles = el('div');
+    crToggles.style.cssText = 'display:flex;gap:4px;align-items:center;';
+    [1, 2].forEach((n) => {
+      crToggles.appendChild(createToggle3d('filter' + n + '.on', ''));
+      const fp = el('button', 'zone-pill sm interactive' + (n === activeFilter ? ' active' : ''), 'F' + n);
+      fp.type = 'button';
+      fp.title = 'Focus Filter ' + n + ' controls';
+      fp.addEventListener('click', () => focusFilter(n));
+      fltPills[n] = fp;
+      crToggles.appendChild(fp);
+    });
+    const serParBtn = el('button', 'hw-btn sm', 'SER');
+    serParBtn.type = 'button';
+    serParBtn.title = 'Toggle Series / Parallel filter routing';
+    function syncSerPar() {
+      const isPar = getPath(getPatch(), 'filters.routing') === 'parallel';
+      serParBtn.textContent = isPar ? 'PAR' : 'SER';
+      serParBtn.classList.toggle('active', isPar);
+    }
+    serParBtn.addEventListener('click', () => {
+      const next = getPath(getPatch(), 'filters.routing') === 'parallel' ? 'series' : 'parallel';
+      commitInstantParam('filters.routing', next);
+    });
+    syncSerPar();
+    controlBindings.push({ id: 'filters.routing', sync: syncSerPar });
+    crToggles.appendChild(serParBtn);
+    crHd.appendChild(crToggles);
+    plateCrown.appendChild(crHd);
+
+    const crBd = el('div', 'q-bd');
+    const builtFilterTypes =
+      paramMap.get('filter1.type').builtValues || schema.catalogs.filterTypes.map((f) => f.id);
+    const fTypeRow = el('div');
+    fTypeRow.style.cssText = 'display:flex;gap:4px;align-items:center;';
+    [1, 2].forEach((n) => {
+      const tSel = createSelect(
+        'filter' + n + '.type',
+        builtFilterTypes.map((ft) => ({ value: ft, label: 'F' + n + ': ' + prettyEnum(ft) })),
+      );
+      tSel.style.flex = '1';
+      if (n === activeFilter) tSel.classList.add('focused-flt');
+      tSel.addEventListener('focus', () => focusFilter(n));
+      fltSelects[n] = tSel;
+      fTypeRow.appendChild(tSel);
+    });
+    [1, 2].forEach((n) => {
+      const cln = createToggleBtn('filter' + n + '.driveClean', 'CLN', 'mini');
+      cln.style.display = n === activeFilter ? 'inline-flex' : 'none';
+      cln.title = 'Clean filter ' + n + ' drive';
+      fltClnBtns[n] = cln;
+      fTypeRow.appendChild(cln);
+    });
+    crBd.appendChild(fTypeRow);
+
+    const fltScopeWell = el('div', 'disp-well scope-glow ac-scope-accent');
+    fltScopeWell.style.height = '76px';
+    const fltCv = document.createElement('canvas');
+    fltScopeWell.appendChild(fltCv);
+    crBd.appendChild(fltScopeWell);
+    const dualFltDraw = () => { if (activeTab === 'osc') drawDualFilterCanvas(fltCv); };
+    liveFilterDrawers[1] = dualFltDraw;
+    liveFilterDrawers[2] = dualFltDraw;
+    canvasDrawers.push(dualFltDraw);
+
+    [1, 2].forEach((n) => {
+      const m = 'filter' + n;
+      const kDeck = el('div');
+      kDeck.style.cssText = 'display:' + (n === activeFilter ? 'grid' : 'none') + ';grid-template-columns:76px minmax(0,1fr);gap:4px;align-items:center;';
+      const heroWrap = el('div');
+      heroWrap.style.cssText = 'display:flex;justify-content:center;';
+      heroWrap.appendChild(createKnob({ id: m + '.cutoff', label: 'CUT KHZ', size: 34, hero: true }));
+      kDeck.appendChild(heroWrap);
+
+      const sRow = el('div', 'k-row');
+      sRow.appendChild(createKnob({ id: m + '.res', label: 'RES', size: 19 }));
+      sRow.appendChild(createKnob({ id: m + '.drive', label: 'DRV', size: 19 }));
+      sRow.appendChild(createKnob({ id: m + '.fat', label: 'BODY', size: 19 }));
+      sRow.appendChild(createKnob({ id: m + '.pan', label: 'PAN', size: 19 }));
+      sRow.appendChild(createKnob({ id: m + '.mix', label: 'MIX', size: 19 }));
+      sRow.appendChild(createKnob({ id: m + '.level', label: 'LVL', size: 19 }));
+      kDeck.appendChild(sRow);
+      fltBodies[n] = kDeck;
+      crBd.appendChild(kDeck);
+    });
+    plateCrown.appendChild(crBd);
+    rightCol.appendChild(plateCrown);
+
+    // HALO Plate: 14 Modulator 3D Keycaps (E1..E4, L1..L10) + Scope + Controls
+    const plateHalo = el('section', 'steel-plate');
+    plateHalo.id = 'plateHalo';
+    plateHalo.style.flex = '1.08';
+    addCornerScrews(plateHalo);
+
+    let activeModKind = 'lfo';
+    const currentModSource = () => (activeModKind === 'env' ? 'env' + activeEnv : 'lfo' + activeLfo);
+
+    const hHd = el('div', 'q-hd');
+    hHd.appendChild(el('span', 'zone-pill', 'HALO'));
+    hHd.appendChild(el('span', 'q-title', 'MODULATORS'));
+    hHd.appendChild(el('span', 'q-groove'));
+    const modAssignBtn = el('button', 'hw-btn sm ac-mod-drag-handle', 'ASSIGN');
+    modAssignBtn.type = 'button';
+    modAssignBtn.title = 'Drag active Modulator onto any knob (or click to arm and click any knob)';
+    attachModSourceDrag(modAssignBtn, currentModSource, (e) => {
+      toggleArmModSource(modAssignBtn, currentModSource(), e);
+    });
+    hHd.appendChild(modAssignBtn);
+    plateHalo.appendChild(hHd);
+
+    const hBd = el('div', 'q-bd');
+    const modCapsGrid = el('div', 'mod-caps-grid');
+    const envCapBtns = {};
+    const lfoCapBtns = {};
     const envBodies = {};
+    const lfoBodies = {};
+
+    function syncHaloSelection() {
+      for (let k = 1; k <= 4; k++) {
+        const isSel = activeModKind === 'env' && activeEnv === k;
+        if (envCapBtns[k]) envCapBtns[k].classList.toggle('active', isSel);
+        if (envBodies[k]) envBodies[k].style.display = isSel ? 'flex' : 'none';
+      }
+      for (let k = 1; k <= 10; k++) {
+        const isSel = activeModKind === 'lfo' && activeLfo === k;
+        if (lfoCapBtns[k]) lfoCapBtns[k].classList.toggle('active', isSel);
+        if (lfoBodies[k]) lfoBodies[k].style.display = isSel ? 'flex' : 'none';
+      }
+      scheduleRedrawCanvases();
+    }
+
     [1, 2, 3, 4].forEach((n) => {
-      const b = el('button', 'ac-subtab' + (n === activeEnv ? ' active' : ''), 'E' + n);
+      const b = el('button', 'mod-cap-3d', 'E' + n);
       b.type = 'button';
       b.title = 'Click to view Envelope ' + n + ' \u00b7 Drag onto any knob to modulate';
       attachModSourceDrag(b, 'env' + n, () => {
+        activeModKind = 'env';
         activeEnv = n;
-        [1, 2, 3, 4].forEach((k) => {
-          envTabBtns[k].classList.toggle('active', k === activeEnv);
-          envBodies[k].style.display = k === activeEnv ? 'grid' : 'none';
-        });
-        scheduleRedrawCanvases();
+        syncHaloSelection();
       });
-      envTabBtns[n] = b;
-      envSubtabs.appendChild(b);
+      envCapBtns[n] = b;
+      modCapsGrid.appendChild(b);
     });
-    envHead.appendChild(envSubtabs);
-    const envDragPill = el('button', 'ac-mod-drag-handle', 'ASSIGN');
-    envDragPill.type = 'button';
-    envDragPill.title = 'Drag active Envelope onto any knob (or click to assign)';
-    attachModSourceDrag(envDragPill, () => 'env' + activeEnv, (e) => {
-      toggleArmModSource(envDragPill, 'env' + activeEnv, e);
-    });
-    envHead.appendChild(envDragPill);
-    envCard.appendChild(envHead);
+
+    for (let idx = 1; idx <= 10; idx++) {
+      const b = el('button', 'mod-cap-3d' + (idx === activeLfo ? ' active' : ''), 'L' + idx);
+      b.type = 'button';
+      b.title = 'Click to view LFO ' + idx + ' \u00b7 Drag onto any knob to modulate';
+      attachModSourceDrag(b, 'lfo' + idx, () => {
+        activeModKind = 'lfo';
+        activeLfo = idx;
+        syncHaloSelection();
+      });
+      lfoCapBtns[idx] = b;
+      modCapsGrid.appendChild(b);
+    }
+    hBd.appendChild(modCapsGrid);
 
     [1, 2, 3, 4].forEach((n) => {
       const m = 'env' + n;
-      const body = el('div', 'ac-card-body ac-mod-body');
-      body.style.display = n === activeEnv ? 'grid' : 'none';
-      const scopeWell = el('div', 'ac-scope-well');
+      const body = el('div');
+      body.style.cssText = 'display:none;flex-direction:column;justify-content:space-between;gap:4px;flex:1;min-height:0;';
+
+      const scopeRow = el('div');
+      scopeRow.style.cssText = 'display:grid;grid-template-columns:minmax(0,1fr) 68px;gap:5px;flex:1;min-height:0;';
+      const scopeWell = el('div', 'disp-well scope-glow ac-scope-accent');
       scopeWell.style.cursor = 'crosshair';
       scopeWell.title = 'Drag to shape Attack, Decay, Sustain, Release';
       const cv = document.createElement('canvas');
       scopeWell.appendChild(cv);
-      body.appendChild(scopeWell);
-      canvasDrawers.push(() => { if (activeTab === 'osc' && activeEnv === n) drawEnvCanvas(cv, n); });
+      scopeRow.appendChild(scopeWell);
+      canvasDrawers.push(() => { if (activeTab === 'osc' && activeModKind === 'env' && activeEnv === n) drawEnvCanvas(cv, n); });
 
       let envDrag = null;
       scopeWell.addEventListener('pointerdown', (e) => {
@@ -2146,16 +2374,12 @@ export function mountAnalogConsole(controller, opts = {}) {
         const dx = (e.clientX - envDrag.startX) / 140;
         const dy = (envDrag.startY - e.clientY) / 90;
         if (envDrag.zone === 'attack') {
-          const v = fromConsoleNorm(defFor(m + '.attack'), clamp01(envDrag.a0 + dx));
-          queueParamChange(m + '.attack', v, false);
+          queueParamChange(m + '.attack', fromConsoleNorm(defFor(m + '.attack'), clamp01(envDrag.a0 + dx)), false);
         } else if (envDrag.zone === 'decay_sustain') {
-          const vd = fromConsoleNorm(defFor(m + '.decay'), clamp01(envDrag.d0 + dx));
-          const vs = clamp01(envDrag.s0 + dy);
-          queueParamChange(m + '.decay', vd, false);
-          queueParamChange(m + '.sustain', vs, false);
+          queueParamChange(m + '.decay', fromConsoleNorm(defFor(m + '.decay'), clamp01(envDrag.d0 + dx)), false);
+          queueParamChange(m + '.sustain', clamp01(envDrag.s0 + dy), false);
         } else {
-          const vr = fromConsoleNorm(defFor(m + '.release'), clamp01(envDrag.r0 + dx));
-          queueParamChange(m + '.release', vr, false);
+          queueParamChange(m + '.release', fromConsoleNorm(defFor(m + '.release'), clamp01(envDrag.r0 + dx)), false);
         }
         syncControlsFromPatch();
       });
@@ -2164,105 +2388,60 @@ export function mountAnalogConsole(controller, opts = {}) {
         flushPendingWrites();
         const curEnv = getPatch()[m];
         const ops = [];
-        if (envDrag.zone === 'attack') {
-          ops.push({ op: 'set', target: m + '.attack', value: curEnv.attack });
-        } else if (envDrag.zone === 'decay_sustain') {
-          ops.push(
-            { op: 'set', target: m + '.decay', value: curEnv.decay },
-            { op: 'set', target: m + '.sustain', value: curEnv.sustain },
-          );
-        } else {
-          ops.push({ op: 'set', target: m + '.release', value: curEnv.release });
-        }
-        controller.applyOps(ops, {
-          beforeSnapshot: envDrag.beforeSnapshot,
-          echo: false,
-          rampMs: 18,
-        });
+        if (envDrag.zone === 'attack') ops.push({ op: 'set', target: m + '.attack', value: curEnv.attack });
+        else if (envDrag.zone === 'decay_sustain') {
+          ops.push({ op: 'set', target: m + '.decay', value: curEnv.decay }, { op: 'set', target: m + '.sustain', value: curEnv.sustain });
+        } else ops.push({ op: 'set', target: m + '.release', value: curEnv.release });
+        controller.applyOps(ops, { beforeSnapshot: envDrag.beforeSnapshot, echo: false, rampMs: 18 });
         envDrag = null;
       }
       scopeWell.addEventListener('pointerup', endEnvDrag);
       scopeWell.addEventListener('pointercancel', endEnvDrag);
 
-      const kRow = el('div', 'ac-knob-row');
-      kRow.appendChild(createKnob({ id: m + '.attack', label: 'ATK', size: 32 }));
-      kRow.appendChild(createKnob({ id: m + '.hold', label: 'HLD', size: 32 }));
-      kRow.appendChild(createKnob({ id: m + '.decay', label: 'DEC', size: 32 }));
-      kRow.appendChild(createKnob({ id: m + '.sustain', label: 'SUS', size: 32 }));
-      kRow.appendChild(createKnob({ id: m + '.release', label: 'REL', size: 32 }));
       const optsCol = el('div');
-      optsCol.style.cssText = 'display:flex;flex-direction:column;gap:3px;';
+      optsCol.style.cssText = 'display:flex;flex-direction:column;justify-content:center;gap:5px;';
       optsCol.appendChild(createToggleBtn(m + '.bpm', 'BPM', 'mini'));
-      optsCol.appendChild(createToggleBtn(m + '.invertLegato', 'RETRIG', 'mini'));
-      kRow.appendChild(optsCol);
+      optsCol.appendChild(createToggleBtn(m + '.invertLegato', 'RTRG', 'mini'));
+      scopeRow.appendChild(optsCol);
+      body.appendChild(scopeRow);
+
+      const kRow = el('div', 'k-row');
+      kRow.appendChild(createKnob({ id: m + '.attack', label: 'ATK', size: 19 }));
+      kRow.appendChild(createKnob({ id: m + '.hold', label: 'HLD', size: 19 }));
+      kRow.appendChild(createKnob({ id: m + '.decay', label: 'DEC', size: 19 }));
+      kRow.appendChild(createKnob({ id: m + '.sustain', label: 'SUS', size: 19 }));
+      kRow.appendChild(createKnob({ id: m + '.release', label: 'REL', size: 19 }));
       body.appendChild(kRow);
 
       envBodies[n] = body;
-      envCard.appendChild(body);
+      hBd.appendChild(body);
     });
-    midRow.appendChild(envCard);
-
-    // 3. LFO 1-10 Card
-    const lfoCard = el('div', 'ac-card');
-    const lfoHead = el('div', 'ac-card-head');
-    const lfoTitle = el('span', 'ac-card-title', 'LFO');
-    lfoTitle.style.cursor = 'grab';
-    lfoTitle.title = 'Drag onto any knob to modulate with active LFO';
-    attachModSourceDrag(lfoTitle, () => 'lfo' + activeLfo);
-    lfoHead.appendChild(lfoTitle);
-    const lfoSubtabs = el('div', 'ac-subtabs');
-    const lfoTabBtns = {};
-    const lfoBodies = {};
-    for (let idx = 1; idx <= 10; idx++) {
-      const b = el('button', 'ac-subtab' + (idx === activeLfo ? ' active' : ''), String(idx));
-      b.type = 'button';
-      b.title = 'Click to view LFO ' + idx + ' \u00b7 Drag onto any knob to modulate';
-      attachModSourceDrag(b, 'lfo' + idx, () => {
-        activeLfo = idx;
-        for (let k = 1; k <= 10; k++) {
-          lfoTabBtns[k].classList.toggle('active', k === activeLfo);
-          lfoBodies[k].style.display = k === activeLfo ? 'grid' : 'none';
-        }
-        scheduleRedrawCanvases();
-      });
-      lfoTabBtns[idx] = b;
-      lfoSubtabs.appendChild(b);
-    }
-    lfoHead.appendChild(lfoSubtabs);
-    const lfoDragPill = el('button', 'ac-mod-drag-handle', 'ASSIGN');
-    lfoDragPill.type = 'button';
-    lfoDragPill.title = 'Drag active LFO onto any knob (or click to arm and click any knob)';
-    attachModSourceDrag(lfoDragPill, () => 'lfo' + activeLfo, (e) => {
-      toggleArmModSource(lfoDragPill, 'lfo' + activeLfo, e);
-    });
-    lfoHead.appendChild(lfoDragPill);
-    lfoCard.appendChild(lfoHead);
 
     for (let idx = 1; idx <= 10; idx++) {
       const m = 'lfo' + idx;
-      const body = el('div', 'ac-card-body ac-mod-body');
-      body.style.display = idx === activeLfo ? 'grid' : 'none';
+      const body = el('div');
+      body.style.cssText = 'display:' + (idx === activeLfo ? 'flex' : 'none') + ';flex-direction:column;justify-content:space-between;gap:4px;flex:1;min-height:0;';
 
       const scopeWrap = el('div');
-      scopeWrap.style.cssText = 'display:grid;grid-template-columns:minmax(0,1fr) 92px;gap:5px;min-height:0;';
-      const scopeWell = el('div', 'ac-scope-well');
+      scopeWrap.style.cssText = 'display:grid;grid-template-columns:minmax(0,1fr) 94px;gap:5px;flex:1;min-height:0;';
+      const scopeWell = el('div', 'disp-well scope-glow ac-scope-accent');
       scopeWell.style.cursor = 'grab';
       scopeWell.title = 'Drag LFO ' + idx + ' directly onto any knob to modulate';
       attachModSourceDrag(scopeWell, 'lfo' + idx);
       const cv = document.createElement('canvas');
       scopeWell.appendChild(cv);
       scopeWrap.appendChild(scopeWell);
-      const lfoDraw = () => { if (activeTab === 'osc' && activeLfo === idx) drawLfoCanvas(cv, idx); };
+      const lfoDraw = () => { if (activeTab === 'osc' && activeModKind === 'lfo' && activeLfo === idx) drawLfoCanvas(cv, idx); };
       liveLfoDrawers[idx] = lfoDraw;
       canvasDrawers.push(lfoDraw);
 
       const sideSel = el('div');
-      sideSel.style.cssText = 'display:flex;flex-direction:column;gap:3px;justify-content:center;';
+      sideSel.style.cssText = 'display:flex;flex-direction:column;gap:4px;justify-content:center;';
       sideSel.appendChild(createSelect(m + '.shape', paramMap.get(m + '.shape').enum));
       sideSel.appendChild(createSelect(m + '.mode', paramMap.get(m + '.mode').enum));
       const syncDivRow = el('div');
       syncDivRow.style.cssText = 'display:flex;gap:3px;align-items:center;';
-      syncDivRow.appendChild(createToggleBtn(m + '.sync', 'BPM', 'mini'));
+      syncDivRow.appendChild(createToggle3d(m + '.sync', ''));
       const divSel = createSelect(m + '.division', paramMap.get(m + '.division').enum);
       divSel.style.flex = '1';
       syncDivRow.appendChild(divSel);
@@ -2270,87 +2449,68 @@ export function mountAnalogConsole(controller, opts = {}) {
       scopeWrap.appendChild(sideSel);
       body.appendChild(scopeWrap);
 
-      const kRow = el('div', 'ac-knob-row');
-      kRow.appendChild(createKnob({ id: m + '.rate', label: 'RATE', size: 30 }));
-      kRow.appendChild(createKnob({ id: m + '.rise', label: 'FADE', size: 30 }));
-      kRow.appendChild(createKnob({ id: m + '.delay', label: 'DLY', size: 30 }));
-      kRow.appendChild(createKnob({ id: m + '.smooth', label: 'SMOOTH', size: 30 }));
-      kRow.appendChild(createKnob({ id: m + '.phase', label: 'PHS', size: 30 }));
+      const kRow = el('div', 'k-row');
+      kRow.appendChild(createKnob({ id: m + '.rate', label: 'RATE', size: 19 }));
+      kRow.appendChild(createKnob({ id: m + '.rise', label: 'FADE', size: 19 }));
+      kRow.appendChild(createKnob({ id: m + '.delay', label: 'DLY', size: 19 }));
+      kRow.appendChild(createKnob({ id: m + '.smooth', label: 'SMOOTH', size: 19 }));
+      kRow.appendChild(createKnob({ id: m + '.phase', label: 'PHS', size: 19 }));
       body.appendChild(kRow);
 
       lfoBodies[idx] = body;
-      lfoCard.appendChild(body);
+      hBd.appendChild(body);
     }
-    midRow.appendChild(lfoCard);
-    pane.appendChild(midRow);
 
-    // Bottom row: analog, voice/arp/key, two-octave keyboard
-    const footRow = el('div', 'ac-osc-footer');
+    plateHalo.appendChild(hBd);
+    rightCol.appendChild(plateHalo);
+    triGrid.appendChild(rightCol);
+    pane.appendChild(triGrid);
 
-    const anCard = el('div', 'ac-card ac-analog-strip');
-    const anHead = el('div', 'ac-card-head');
-    anHead.appendChild(el('span', 'ac-card-title', 'ANALOG STAGE'));
-    anCard.appendChild(anHead);
-    const anBody = el('div', 'ac-card-body ac-analog-grid');
-    anBody.appendChild(createKnob({ id: 'analog.drift', label: 'DRIFT', size: 32, color: '#ff8c38' }));
-    anBody.appendChild(createKnob({ id: 'analog.warmth', label: 'WARMTH', size: 32, color: '#ff8c38' }));
-    anBody.appendChild(createKnob({ id: 'analog.envCurve', label: 'RC ENV', size: 32, color: '#ffb84d' }));
-    anCard.appendChild(anBody);
-    footRow.appendChild(anCard);
+    // === BOTTOM STEEL PLATE: Voice / Glide / Arp / Scale / LLM + 2-Octave Keyboard ===
+    const footPlate = el('footer', 'steel-plate foot-plate');
+    footPlate.id = 'plateFoot';
+    addCornerScrews(footPlate);
 
-    const qCard = el('div', 'ac-card');
-    const qHead = el('div', 'ac-card-head');
-    qHead.appendChild(el('span', 'ac-card-title', 'VOICE / ARP / SCALE'));
-    qCard.appendChild(qHead);
-    const qBody = el('div', 'ac-card-body ac-quick-grid');
+    const footLeft = el('div', 'foot-left');
+    const vModeSel = createSelect('voice.mode', paramMap.get('voice.mode').enum);
+    vModeSel.style.width = '56px';
+    footLeft.appendChild(vModeSel);
 
-    const fVoice = el('div', 'ac-mini-field');
-    fVoice.appendChild(el('label', '', 'VOX'));
-    fVoice.appendChild(createSelect('voice.mode', paramMap.get('voice.mode').enum));
-    qBody.appendChild(fVoice);
+    const gldWrap = el('div');
+    gldWrap.style.cssText = 'display:inline-flex;align-items:center;gap:2px;';
+    gldWrap.appendChild(el('span', 'zone-pill sm', 'GLD'));
+    gldWrap.appendChild(createKnob({ id: 'voice.porta.time', size: 16, noReadout: true }));
+    footLeft.appendChild(gldWrap);
 
-    const fPorta = el('div', 'ac-mini-field');
-    fPorta.appendChild(el('label', '', 'GLD'));
-    fPorta.appendChild(createKnob({ id: 'voice.porta.time', size: 28, compact: true }));
-    fPorta.appendChild(createToggleBtn('arp.on', 'ARP', 'mini'));
-    qBody.appendChild(fPorta);
+    footLeft.appendChild(createToggle3d('arp.on', 'ARP'));
+    const arpDivSel = createSelect('arp.division', paramMap.get('arp.division').enum);
+    arpDivSel.style.width = '48px';
+    footLeft.appendChild(arpDivSel);
 
-    const fArp = el('div', 'ac-mini-field');
-    fArp.appendChild(el('label', '', 'DIV'));
-    fArp.appendChild(createSelect('arp.division', paramMap.get('arp.division').enum));
-    qBody.appendChild(fArp);
-
-    const fScale = el('div', 'ac-mini-field');
     const keySel = createSelect('kb.key', paramMap.get('kb.key').enum);
-    keySel.style.width = '42px';
+    keySel.style.width = '36px';
     const sclSel = createSelect('kb.scale', paramMap.get('kb.scale').enum);
-    sclSel.style.flex = '1';
-    fScale.appendChild(keySel);
-    fScale.appendChild(sclSel);
-    qBody.appendChild(fScale);
+    sclSel.style.width = '74px';
+    footLeft.appendChild(keySel);
+    footLeft.appendChild(sclSel);
 
-    qCard.appendChild(qBody);
-    footRow.appendChild(qCard);
+    const footLlmBtn = el('button', 'hw-btn sm', 'LLM');
+    footLlmBtn.type = 'button';
+    footLlmBtn.title = 'Open EVO Language Bridge';
+    footLlmBtn.addEventListener('click', () => { opts.onOpenApiModal?.(); });
+    footLeft.appendChild(footLlmBtn);
+    footPlate.appendChild(footLeft);
 
-    // Two-octave keyboard
-    const pianoCard = el('div', 'ac-card ac-piano-card');
-    const pianoBar = el('div', 'ac-piano-bar');
-    pianoBar.appendChild(el('span', 'ac-card-title', 'KEYBOARD'));
-    const octControls = el('div');
-    octControls.style.cssText = 'display:flex;align-items:center;gap:4px;';
-    const octDown = el('button', 'ac-btn mini', 'OCT -');
+    const keySurround = el('div', 'cf-key-surround carbon-trim');
+    const octDown = el('button', 'hw-btn sm', 'OCT -');
     octDown.type = 'button';
-    const octLabel = el('span', 'ac-readout-pill', 'C2 - C4');
-    const octUp = el('button', 'ac-btn mini', 'OCT +');
-    octUp.type = 'button';
-    octControls.appendChild(octDown);
-    octControls.appendChild(octLabel);
-    octControls.appendChild(octUp);
-    pianoBar.appendChild(octControls);
-    pianoCard.appendChild(pianoBar);
-
     const keysWrap = el('div', 'ac-piano-keys');
-    pianoCard.appendChild(keysWrap);
+    const octUp = el('button', 'hw-btn sm', 'OCT +');
+    octUp.type = 'button';
+    keySurround.appendChild(octDown);
+    keySurround.appendChild(keysWrap);
+    keySurround.appendChild(octUp);
+    footPlate.appendChild(keySurround);
 
     let activePianoNote = null;
     let pianoPointerDown = false;
@@ -2386,14 +2546,18 @@ export function mountAnalogConsole(controller, opts = {}) {
       keysWrap.innerHTML = '';
       keyEls.clear();
       const baseMidi = (pianoOctave + 1) * 12;
-      octLabel.textContent = 'C' + pianoOctave + ' - C' + (pianoOctave + 2);
 
       whiteOffsets.forEach((off) => {
         const midi = baseMidi + off;
         const k = el('div', 'ac-key-white');
-        if (off === 0) k.textContent = 'C' + pianoOctave;
-        else if (off === 12) k.textContent = 'C' + (pianoOctave + 1);
-        else if (off === 24) k.textContent = 'C' + (pianoOctave + 2);
+        k.appendChild(el('span', 'k-led'));
+        let lbl = '';
+        if (off === 0) lbl = 'C' + pianoOctave;
+        else if (off === 5) lbl = 'F' + pianoOctave;
+        else if (off === 12) lbl = 'C' + (pianoOctave + 1);
+        else if (off === 17) lbl = 'F' + (pianoOctave + 1);
+        else if (off === 24) lbl = 'C' + (pianoOctave + 2);
+        if (lbl) k.appendChild(document.createTextNode(lbl));
         k.addEventListener('pointerdown', (e) => {
           e.preventDefault();
           pianoPointerDown = true;
@@ -2436,8 +2600,7 @@ export function mountAnalogConsole(controller, opts = {}) {
     octUp.addEventListener('click', () => { pianoOctave = Math.min(5, pianoOctave + 1); renderPianoKeys(); });
     renderPianoKeys();
 
-    footRow.appendChild(pianoCard);
-    pane.appendChild(footRow);
+    pane.appendChild(footPlate);
   }
 
   // Tab 2, MIX
@@ -2750,15 +2913,15 @@ export function mountAnalogConsole(controller, opts = {}) {
       if (bLbl) item.appendChild(el('span', 'ac-band-tag', bLbl));
       item.appendChild(el('span', 'ac-fx-chain-name', tpl.name));
 
-      const upBtn = el('button', 'ac-btn mini', '^');
+      const upBtn = el('button', 'ac-btn compact-op', '^');
       upBtn.type = 'button';
       upBtn.title = 'Move up';
       upBtn.addEventListener('click', (e) => { e.stopPropagation(); moveFxSlot(idx, -1); });
-      const dnBtn = el('button', 'ac-btn mini', 'v');
+      const dnBtn = el('button', 'ac-btn compact-op', 'v');
       dnBtn.type = 'button';
       dnBtn.title = 'Move down';
       dnBtn.addEventListener('click', (e) => { e.stopPropagation(); moveFxSlot(idx, 1); });
-      const rmBtn = el('button', 'ac-btn mini danger', 'x');
+      const rmBtn = el('button', 'ac-btn compact-op danger', 'x');
       rmBtn.type = 'button';
       rmBtn.title = 'Remove module';
       rmBtn.addEventListener('click', (e) => { e.stopPropagation(); removeFxSlot(idx); });
@@ -2823,13 +2986,13 @@ export function mountAnalogConsole(controller, opts = {}) {
 
       const cTools = el('div');
       cTools.style.cssText = 'margin-left:auto;display:flex;gap:2px;';
-      const mvL = el('button', 'ac-btn mini', '<');
+      const mvL = el('button', 'ac-btn compact-op', '<');
       mvL.type = 'button';
       mvL.addEventListener('click', () => { moveFxSlot(idx, -1); });
-      const mvR = el('button', 'ac-btn mini', '>');
+      const mvR = el('button', 'ac-btn compact-op', '>');
       mvR.type = 'button';
       mvR.addEventListener('click', () => { moveFxSlot(idx, 1); });
-      const del = el('button', 'ac-btn mini danger', 'x');
+      const del = el('button', 'ac-btn compact-op danger', 'x');
       del.type = 'button';
       del.addEventListener('click', () => { removeFxSlot(idx); });
       cTools.appendChild(mvL);
@@ -3148,7 +3311,7 @@ export function mountAnalogConsole(controller, opts = {}) {
 
       // Remove
       const tdDel = document.createElement('td');
-      const rmBtn = el('button', 'ac-btn mini danger', 'x');
+      const rmBtn = el('button', 'ac-btn compact-op danger', 'x');
       rmBtn.type = 'button';
       rmBtn.addEventListener('click', () => {
         const res = controller.applyOps([{ op: 'removeRow', index: idx }]);
@@ -3180,9 +3343,11 @@ export function mountAnalogConsole(controller, opts = {}) {
     anBody.style.justifyContent = 'space-between';
 
     const anKnobs = el('div', 'ac-knob-row');
-    anKnobs.appendChild(createKnob({ id: 'analog.drift', label: 'VCO DRIFT', size: 54, color: '#ff8c38' }));
-    anKnobs.appendChild(createKnob({ id: 'analog.warmth', label: 'CONSOLE WARMTH', size: 54, color: '#f59e0b' }));
-    anKnobs.appendChild(createKnob({ id: 'analog.envCurve', label: 'RC ENV CURVE', size: 54, color: '#ffb84d' }));
+    anKnobs.appendChild(createKnob({ id: 'analog.drift', label: 'VCO DRIFT', size: 24 }));
+    anKnobs.appendChild(createKnob({ id: 'analog.warmth', label: 'WARMTH', size: 24 }));
+    anKnobs.appendChild(createKnob({ id: 'analog.envCurve', label: 'RC ENV', size: 24 }));
+    anKnobs.appendChild(createKnob({ id: 'sub.pan', label: 'SUB PAN', size: 22 }));
+    anKnobs.appendChild(createKnob({ id: 'noise.pan', label: 'NS PAN', size: 22 }));
     anBody.appendChild(anKnobs);
 
     const anScopeWell = el('div', 'ac-scope-well');
@@ -3192,39 +3357,27 @@ export function mountAnalogConsole(controller, opts = {}) {
     anBody.appendChild(anScopeWell);
     canvasDrawers.push(() => {
       if (activeTab !== 'global') return;
-      const g = setupCanvas(anCv);
-      const { ctx, w, h } = g;
+      const { ctx, w, h } = setupCanvas(anCv);
       ctx.clearRect(0, 0, w, h);
-      drawGrid(ctx, w, h);
+      drawGrid(ctx, w, h, BLUE_PALETTE);
       const an = getPatch().analog || { drift: 0.15, warmth: 0.25, envCurve: 0.5 };
       const drv = 1 + (an.warmth || 0) * 3.8;
-      ctx.beginPath();
+      const pts = [];
       for (let i = 0; i <= 100; i++) {
         const u = (i / 100) * 2 - 1;
         const y = Math.tanh(u * drv + 0.12 * (an.warmth || 0) * u * u) / Math.tanh(drv);
-        const px = (i / 100) * w;
-        const py = h * 0.5 - y * (h * 0.38);
-        if (i === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
+        pts.push([(i / 100) * w, h * 0.5 - y * (h * 0.38)]);
       }
-      ctx.strokeStyle = '#ff8c38';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-
       if ((an.drift || 0) > 0.01) {
-        ctx.beginPath();
+        const dPts = [];
         for (let i = 0; i <= 100; i++) {
           const u = (i / 100) * 2 - 1;
           const y = Math.sin(u * Math.PI) * 0.65 + (an.drift || 0) * 0.22 * Math.sin(u * 14);
-          const px = (i / 100) * w;
-          const py = h * 0.5 - y * (h * 0.34);
-          if (i === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
+          dPts.push([(i / 100) * w, h * 0.5 - y * (h * 0.34)]);
         }
-        ctx.strokeStyle = 'rgba(94, 234, 212, 0.45)';
-        ctx.lineWidth = 1.2;
-        ctx.stroke();
+        strokeGlowingCurve(ctx, dPts, { pal: BLUE_PALETTE, alpha: 0.42, width: 1.2 });
       }
+      strokeGlowingCurve(ctx, pts, { pal: BLUE_PALETTE, alpha: 0.96, width: 1.9 });
     });
 
     const presetRow = el('div');
@@ -3381,22 +3534,29 @@ export function mountAnalogConsole(controller, opts = {}) {
     pane.appendChild(grid);
   }
 
-  // Sentence bar docked at the bottom in Console mode
-  const whisperDock = el('div', 'ac-whisper-dock');
+  // Secondary sentence bar docked at the bottom on non-SYNTH tabs (SYNTH embeds Whisper inside #plateCenter)
+  const whisperDock = el('div', 'ac-whisper-dock carbon-trim');
+  whisperDockRef = whisperDock;
   const wForm = el('form', 'ac-whisper-form');
   wForm.autocomplete = 'off';
   const wInput = el('input', 'ac-whisper-input');
   wInput.type = 'text';
   wInput.placeholder = "Whisper to EVO... e.g. 'add tube distortion, add formant filter, add delay, add bode shifter'";
-  const wSend = el('button', 'ac-btn active', 'Morph');
+  const wSend = el('button', 'hw-btn active', 'MORPH');
   wSend.type = 'submit';
   wForm.appendChild(wInput);
   wForm.appendChild(wSend);
 
   const wEcho = el('div', 'ac-whisper-echo', 'Ready \u00b7 drag knobs, play keys, or speak to the console');
-  const wApiBtn = el('button', 'ac-btn mini', 'LLM Bridge');
+  const wApiBtn = el('button', 'hw-btn sm', 'LLM');
   wApiBtn.type = 'button';
   wApiBtn.addEventListener('click', () => { opts.onOpenApiModal?.(); });
+
+  function setWhisperEcho(msg) {
+    if (!msg) return;
+    wEcho.textContent = msg;
+    if (centerWhisperEcho) centerWhisperEcho.textContent = msg.toUpperCase();
+  }
 
   wForm.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -3417,16 +3577,19 @@ export function mountAnalogConsole(controller, opts = {}) {
   buildMatrixTab();
   buildGlobalTab();
 
+  hwSurface = hydrateStainlessHardware(root);
+  syncPortholeState();
+
   controller.onPatchChange((echoMsg) => {
     syncControlsFromPatch();
     if (activeTab === 'fx') renderFxTab();
     if (activeTab === 'matrix') renderMatrixTab();
-    if (echoMsg) wEcho.textContent = echoMsg;
+    if (echoMsg) setWhisperEcho(echoMsg);
     scheduleRedrawCanvases();
   });
 
   controller.onEcho((msg) => {
-    if (msg) wEcho.textContent = msg;
+    if (msg) setWhisperEcho(msg);
   });
 
   let lastTelTick = 0;
@@ -3461,13 +3624,12 @@ export function mountAnalogConsole(controller, opts = {}) {
       if (liveLfoDrawers[activeLfo]) liveLfoDrawers[activeLfo]();
       const matrix = getPatch().matrix || [];
       if (matrix.length) {
-        const fltPrefix = 'filter' + activeFilter + '.';
         let redrawFlt = false;
         const redrawOsc = {};
         for (let i = 0; i < matrix.length; i++) {
           const r = matrix[i];
           if (!r || r.bypass || !r.target) continue;
-          if (r.target.indexOf(fltPrefix) === 0) redrawFlt = true;
+          if (/^filter[12]\./.test(r.target)) redrawFlt = true;
           else if (/^(osc[ABC])\.(wtPos|warp[12]\.amount)$/.test(r.target)) redrawOsc[r.target.slice(0, 4)] = true;
         }
         if (redrawFlt && liveFilterDrawers[activeFilter]) liveFilterDrawers[activeFilter]();
@@ -3478,8 +3640,8 @@ export function mountAnalogConsole(controller, opts = {}) {
     if (now - lastSlowTick < 40) return;
     lastSlowTick = now;
 
-    voicesPill.innerHTML = '<span>VOX</span>' + (f.voices || 0) + '/' + (getPath(getPatch(), 'voice.poly') || 16);
-    bpmPill.innerHTML = '<span>BPM</span>' + Math.round(f.tempo || 120);
+    setSevenSeg(voicesPill, String(Math.min(99, Math.max(0, Math.round(f.voices || 0)))).padStart(2, '0'), { h: 10.5, slots: 2 });
+    setSevenSeg(bpmPill, Number(f.tempo || 120).toFixed(1), { h: 10.5, slots: 4 });
 
     for (let i = 0; i < controlBindings.length; i++) {
       const id = controlBindings[i].id;
@@ -3524,12 +3686,18 @@ export function mountAnalogConsole(controller, opts = {}) {
   });
 
   window.addEventListener('resize', () => {
-    if (isConsoleActive()) scheduleRedrawCanvases();
+    if (isConsoleActive()) {
+      if (portholeStageRef && activeTab === 'osc') syncPortholeGeometry(portholeStageRef);
+      scheduleRedrawCanvases();
+    }
   });
 
   if (typeof ResizeObserver !== 'undefined') {
     const ro = new ResizeObserver(() => {
-      if (isConsoleActive()) scheduleRedrawCanvases();
+      if (isConsoleActive()) {
+        if (portholeStageRef && activeTab === 'osc') syncPortholeGeometry(portholeStageRef);
+        scheduleRedrawCanvases();
+      }
     });
     ro.observe(root);
     ro.observe(workspace);
