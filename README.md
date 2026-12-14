@@ -31,22 +31,24 @@ For example, press on the eye and drag upward. The label reads `CORE · Warmth 4
 
 ## What works today
 
-On 2026-12-13 the schema generator printed this line about the engine.
+On 2026-12-14 the schema generator printed this line about the engine.
 
 ```
 built in the engine: 269 of 327 static parameters, 16 of 16 rack modules, buses main, bus1, bus2, 34 of 34 modulation sources
 ```
 
-The validator answers "not built yet" for anything outside that list. Test results from the same day follow.
+The validator answers "not built yet" for anything outside that list. Test results from the 0.1.0 build follow.
 
-- The web and creature suite printed 145 tests, 145 passed, 0 failed.
+- The web and creature suite printed 178 tests, 178 passed, 0 failed.
 - The language suite printed "809 passed, 0 failed".
-- The render test printed "53 passed, 0 failed". It swept 624 built parameter changes with 0 silent, and of 214 accepted modulation routes 0 were silent.
+- The render test printed "94 passed, 0 failed". It swept 624 built parameter changes with 0 silent, and of 214 accepted modulation routes 0 were silent.
+- The 20-patch factory preset bank rendered 20 of 20 offline in clang++ with 0 silent, 0 over 0 dBFS, and 0 alike pairs.
 - The rack sweep tested 1098 changes across the main bus, bus1 and bus2 with 0 silent, and 76 macro routes into module parameters with 0 silent.
 - The macro test rendered 22 cases with 0 silent and 0 over 0 dBFS.
 - The move test rendered 39 cases with 0 silent.
+- The universal Audio Unit passed Apple `auval -v aumu Evo1 Evox`.
 
-A DAW or hardware controller reaches nine host parameters, the eight macros and the master level. A new instance gives every macro a job and a name.
+EVO publishes nine synth controls to a DAW or hardware controller, the eight macros and the master level (alongside standard host bypass and MIDI mappings). A new instance gives every macro a job and a name.
 
 ## Planned
 
@@ -164,7 +166,7 @@ node tools/alive-forms/cut-forms.mjs # writes creatures/alive-forms/forms.mp4 an
 
 - The audio thread measures the output in complete 60 Hz windows and publishes the latest window, with the effective values after modulation, through a lock-free snapshot (`evo::Latest` in `dsp/Telemetry.h`). It reads the nine host parameters at the start of each block.
 - An editor timer (60 Hz) emits a `features` event into the page with those numbers.
-- The page calls native functions `applyEdits([{param, value}])`, `noteOn(note, vel)` and `noteOff(note)`.
+- The page calls native functions `applyEdits(writes, rack, patchJson, sessionJson, revision)`, `noteOn(note, vel, revision, automatic)` and `noteOff(note, 0, revision)`.
 - MIDI from the host is rendered sample-accurately inside `processBlock`. Notes played from the page go through a bounded lock-free queue that always keeps room to release every held note.
 - The editor serves files listed in the web manifest through its resource provider. Development builds include the assets in each bundle. The [macOS installer](packaging/macos/README.md) shares one versioned asset tree across all formats.
 
