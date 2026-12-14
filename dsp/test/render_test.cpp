@@ -1307,6 +1307,30 @@ int main()
         meanOk ? ++pass : ++fail;
     }
 
+    // 50% velocity-to-amp sensitivity keeps normal MIDI controller touches full while preserving dynamics.
+    {
+        auto renderVelRms = [&] (float vel) {
+            Core c; c.prepare (sr, block);
+            set (c, "oscA.rand", 0.f); set (c, "oscA.wtPos", 0.f); set (c, "oscB.on", 0.f); set (c, "sub.on", 0.f);
+            set (c, "analog.drift", 0.f); set (c, "analog.warmth", 0.f);
+            c.applyPending(); c.noteOn (48, vel);
+            std::vector<float> l ((size_t) (sr * 0.4f)), r2 ((size_t) (sr * 0.4f));
+            for (int i = 0; i < (int) l.size(); i += block) c.process (l.data() + i, r2.data() + i, std::min (block, (int) l.size() - i));
+            return measure (l, r2, sr).rms;
+        };
+        const float rSoft = renderVelRms (0.25f);
+        const float rMid  = renderVelRms (0.50f);
+        const float rHigh = renderVelRms (0.88f);
+        const float rMax  = renderVelRms (1.00f);
+        // Expected 0.5 + 0.5*vel: soft=0.625, mid=0.75, high=0.94, max=1.0
+        const float ratioMidHigh = rMid / std::max (rHigh, 1e-6f);
+        const bool velOk = rSoft > 0.01f && rSoft < rMid && rMid < rHigh && rHigh < rMax
+            && ratioMidHigh > 0.72f && ratioMidHigh < 0.86f;
+        std::printf ("%-60s soft %.4f mid %.4f high %.4f max %.4f (mid/high %.3f)  %s\n",
+            "velocity-to-amp keeps normal MIDI playing full and expressive", rSoft, rMid, rHigh, rMax, ratioMidHigh, velOk ? "PASS" : "FAIL");
+        velOk ? ++pass : ++fail;
+    }
+
     std::printf ("\n%d passed, %d failed\n", pass, fail);
     return fail == 0 ? 0 : 1;
 }

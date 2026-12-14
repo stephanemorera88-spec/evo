@@ -1661,6 +1661,10 @@ private:
             return s;
         };
 
+        // 50% velocity-to-amp sensitivity so normal MIDI controller playing stays full
+        // while preserving soft-to-hard dynamics and raw velocity for the mod matrix.
+        const float ampVel = v.vel > 0.f ? (0.50f + 0.50f * clamp01 (v.vel)) : 0.f;
+
         for (int i = 0; i < n; ++i)
         {
             const float env = v.env[0].next(); for (int e = 1; e < 4; ++e) v.env[e].next();
@@ -1794,7 +1798,7 @@ private:
             f2L *= fc[1].mixLevel; f2R *= fc[1].mixLevel;
             v.lastFilterTap[1] = clampf (0.5f * (f2L + f2R), -1.f, 1.f);
 
-            const float g = env * v.vel * 0.35f;
+            const float g = env * ampVel * 0.35f;
             const size_t idxOut = (size_t) (off + i);
             busL[0][idxOut] += (oscDirectL + subDirectL) * g;
             busR[0][idxOut] += (oscDirectR + subDirectR) * g;

@@ -41,7 +41,7 @@ The validator answers "not built yet" for anything outside that list. Test resul
 
 - The web and creature suite printed 178 tests, 178 passed, 0 failed.
 - The language suite printed "809 passed, 0 failed".
-- The render test printed "94 passed, 0 failed". It swept 624 built parameter changes with 0 silent, and of 214 accepted modulation routes 0 were silent.
+- The render test printed "95 passed, 0 failed". It swept 624 built parameter changes with 0 silent, and of 214 accepted modulation routes 0 were silent.
 - The 20-patch factory preset bank rendered 20 of 20 offline in clang++ with 0 silent, 0 over 0 dBFS, and 0 alike pairs.
 - The rack sweep tested 1098 changes across the main bus, bus1 and bus2 with 0 silent, and 76 macro routes into module parameters with 0 silent.
 - The macro test rendered 22 cases with 0 silent and 0 over 0 dBFS.
