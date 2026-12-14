@@ -729,11 +729,11 @@ test('mountAnalogConsole wires FX rack UI, Matrix Row UI (with Rack slot targets
     ui.setViewMode('console');
     assert.equal(ui.isConsoleActive(), true);
 
-    // 1. Switch to FX tab, add a Delay via the "+ Add FX Module..." dropdown, reorder, and remove
+    // 1. Switch to RACK tab, add a Delay via the "+ Add Rack Module..." dropdown, reorder, and remove
     const tabBtns = dom.walkAll(dom.body, (n) => n.classList?.contains('ac-tab-btn'));
-    const fxTabBtn = tabBtns.find((b) => b.textContent === 'FX');
-    const matrixTabBtn = tabBtns.find((b) => b.textContent === 'MATRIX');
-    const globalTabBtn = tabBtns.find((b) => b.textContent === 'GLOBAL');
+    const fxTabBtn = tabBtns.find((b) => b.textContent === 'RACK');
+    const matrixTabBtn = tabBtns.find((b) => b.textContent === 'ROUTES');
+    const globalTabBtn = tabBtns.find((b) => b.textContent === 'SYSTEM');
 
     fxTabBtn.dispatch('click');
     const fxPane = dom.walkAll(dom.body, (n) => n.id === 'ac-pane-fx')[0];

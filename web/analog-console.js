@@ -48,7 +48,7 @@ const NICE_ENUM = {
   off: 'Off', sync: 'Sync', alt_warp: 'Alt Warp', filter: 'Filter',
   distortion: 'Distort', fm: 'FM', pd: 'PD', am: 'AM', rm: 'RM',
   oscA: 'Osc A', oscB: 'Osc B', oscC: 'Osc C', sub: 'Sub', noise: 'Noise',
-  filter1: 'Flt 1', filter2: 'Flt 2', both: 'Both', direct: 'Dir',
+  filter1: 'Flt 1', filter2: 'Flt 2', both: 'Both', direct: 'Raw',
   main: 'MAIN', bus1: 'BUS 1', bus2: 'BUS 2',
   sine: 'Sine', rounded_rect: 'Round', triangle: 'Tri', saw: 'Saw', square: 'Sqr', pulse: 'Pulse',
   saw_up: 'Saw +', saw_down: 'Saw -', random: 'Rand', drawn: '8-Step',
@@ -368,7 +368,7 @@ export function mountAnalogConsole(controller, opts = {}) {
     modMenu.classList.add('open');
   }
 
-  // Pointer-based drag-and-drop + click-to-assign fallback when clicking DRAG LFO / DRAG ENV.
+  // Pointer-based drag-and-drop + click-to-assign fallback when clicking ASSIGN on ENV / LFO.
   let modDragState = null;
   let armedModSource = null;
   let armedModButton = null;
@@ -1761,11 +1761,11 @@ export function mountAnalogConsole(controller, opts = {}) {
 
   const tabBar = el('nav', 'ac-tabs');
   const tabDefs = [
-    { id: 'osc', label: 'OSC' },
-    { id: 'mix', label: 'MIX' },
-    { id: 'fx', label: 'FX' },
-    { id: 'matrix', label: 'MATRIX' },
-    { id: 'global', label: 'GLOBAL' },
+    { id: 'osc', label: 'SYNTH' },
+    { id: 'mix', label: 'LEVELS' },
+    { id: 'fx', label: 'RACK' },
+    { id: 'matrix', label: 'ROUTES' },
+    { id: 'global', label: 'SYSTEM' },
   ];
   const tabButtons = {};
   const tabPanes = {};
@@ -1810,6 +1810,7 @@ export function mountAnalogConsole(controller, opts = {}) {
 
   const initBtn = el('button', 'ac-btn', 'Init');
   initBtn.type = 'button';
+  initBtn.title = 'Reset patch to starting sound';
   initBtn.addEventListener('click', () => { controller.submitSentence('init patch', { force: true }); });
 
   headerTools.appendChild(voicesPill);
@@ -1846,7 +1847,9 @@ export function mountAnalogConsole(controller, opts = {}) {
     subBody.appendChild(createKnob({ id: 'sub.oct', label: 'OCT', size: 34 }));
     subBody.appendChild(createKnob({ id: 'sub.pan', label: 'PAN', size: 34 }));
     subBody.appendChild(createKnob({ id: 'sub.level', label: 'LVL', size: 36 }));
-    subBody.appendChild(createToggleBtn('sub.directOut', 'DIR OUT', 'mini'));
+    const subRawBtn = createToggleBtn('sub.directOut', 'RAW OUT', 'mini');
+    subRawBtn.title = 'Route Sub straight to output, bypassing filters';
+    subBody.appendChild(subRawBtn);
     subCard.appendChild(subBody);
     subCard.classList.toggle('dimmed', !getPath(getPatch(), 'sub.on'));
     controlBindings.push({ id: 'sub.on.dim', sync: () => { subCard.classList.toggle('dimmed', !getPath(getPatch(), 'sub.on')); } });
@@ -1888,10 +1891,10 @@ export function mountAnalogConsole(controller, opts = {}) {
       body.appendChild(pitchRow);
 
       const knobRow = el('div', 'ac-osc-knob-grid');
-      knobRow.appendChild(createKnob({ id: m + '.wtPos', label: 'POS', size: 26, compact: true }));
+      knobRow.appendChild(createKnob({ id: m + '.wtPos', label: 'WAVE', size: 26, compact: true }));
       knobRow.appendChild(createKnob({ id: m + '.unison.count', label: 'UNI', size: 26, compact: true }));
       knobRow.appendChild(createKnob({ id: m + '.unison.detune', label: 'DET', size: 26, compact: true }));
-      knobRow.appendChild(createKnob({ id: m + '.unison.blend', label: 'BLD', size: 26, compact: true }));
+      knobRow.appendChild(createKnob({ id: m + '.unison.blend', label: 'MIX', size: 26, compact: true }));
       knobRow.appendChild(createKnob({ id: m + '.unison.width', label: 'WDT', size: 26, compact: true }));
       knobRow.appendChild(createKnob({ id: m + '.pan', label: 'PAN', size: 26, compact: true }));
       knobRow.appendChild(createKnob({ id: m + '.level', label: 'LVL', size: 26, compact: true }));
@@ -1932,8 +1935,12 @@ export function mountAnalogConsole(controller, opts = {}) {
     noiseBody.appendChild(createKnob({ id: 'noise.level', label: 'LVL', size: 36 }));
     const noiseBtns = el('div');
     noiseBtns.style.cssText = 'display:flex;gap:3px;';
-    noiseBtns.appendChild(createToggleBtn('noise.keyTrack', 'KEY', 'mini'));
-    noiseBtns.appendChild(createToggleBtn('noise.oneShot', '1SH', 'mini'));
+    const noiseTrackBtn = createToggleBtn('noise.keyTrack', 'KEY', 'mini');
+    noiseTrackBtn.title = 'Follow played MIDI note pitch';
+    const noiseShotBtn = createToggleBtn('noise.oneShot', 'HIT', 'mini');
+    noiseShotBtn.title = 'Single noise hit per note';
+    noiseBtns.appendChild(noiseTrackBtn);
+    noiseBtns.appendChild(noiseShotBtn);
     noiseBody.appendChild(noiseBtns);
     noiseCard.appendChild(noiseBody);
     noiseCard.classList.toggle('dimmed', !getPath(getPatch(), 'noise.on'));
@@ -1993,7 +2000,9 @@ export function mountAnalogConsole(controller, opts = {}) {
       const tSel = createSelect(m + '.type', builtFilterTypes);
       tSel.style.flex = '1';
       typeRow.appendChild(tSel);
-      typeRow.appendChild(createToggleBtn(m + '.driveClean', 'CLN', 'mini'));
+      const cleanBtn = createToggleBtn(m + '.driveClean', 'CLN', 'mini');
+      cleanBtn.title = 'Clean filter drive';
+      typeRow.appendChild(cleanBtn);
       body.appendChild(typeRow);
 
       const scopeWell = el('div', 'ac-scope-well ac-flt-scope');
@@ -2013,7 +2022,7 @@ export function mountAnalogConsole(controller, opts = {}) {
       kGrid.appendChild(createKnob({ id: m + '.cutoff', label: 'CUT', size: 32, color: '#5eead4' }));
       kGrid.appendChild(createKnob({ id: m + '.res', label: 'RES', size: 32, color: '#5eead4' }));
       kGrid.appendChild(createKnob({ id: m + '.drive', label: 'DRV', size: 32, color: '#e86f2c' }));
-      kGrid.appendChild(createKnob({ id: m + '.fat', label: 'FAT', size: 32, color: '#e86f2c' }));
+      kGrid.appendChild(createKnob({ id: m + '.fat', label: 'BODY', size: 32, color: '#e86f2c' }));
       kGrid.appendChild(createKnob({ id: m + '.pan', label: 'PAN', size: 30 }));
       kGrid.appendChild(createKnob({ id: m + '.mix', label: 'MIX', size: 30 }));
       kGrid.appendChild(createKnob({ id: m + '.level', label: 'LVL', size: 30 }));
@@ -2078,7 +2087,7 @@ export function mountAnalogConsole(controller, opts = {}) {
       envSubtabs.appendChild(b);
     });
     envHead.appendChild(envSubtabs);
-    const envDragPill = el('button', 'ac-mod-drag-handle', '\u283f DRAG');
+    const envDragPill = el('button', 'ac-mod-drag-handle', 'ASSIGN');
     envDragPill.type = 'button';
     envDragPill.title = 'Drag active Envelope onto any knob (or click to assign)';
     attachModSourceDrag(envDragPill, () => 'env' + activeEnv, (e) => {
@@ -2172,7 +2181,7 @@ export function mountAnalogConsole(controller, opts = {}) {
       const optsCol = el('div');
       optsCol.style.cssText = 'display:flex;flex-direction:column;gap:3px;';
       optsCol.appendChild(createToggleBtn(m + '.bpm', 'BPM', 'mini'));
-      optsCol.appendChild(createToggleBtn(m + '.invertLegato', 'LEG', 'mini'));
+      optsCol.appendChild(createToggleBtn(m + '.invertLegato', 'RETRIG', 'mini'));
       kRow.appendChild(optsCol);
       body.appendChild(kRow);
 
@@ -2208,9 +2217,9 @@ export function mountAnalogConsole(controller, opts = {}) {
       lfoSubtabs.appendChild(b);
     }
     lfoHead.appendChild(lfoSubtabs);
-    const lfoDragPill = el('button', 'ac-mod-drag-handle', '\u283f DRAG LFO');
+    const lfoDragPill = el('button', 'ac-mod-drag-handle', 'ASSIGN');
     lfoDragPill.type = 'button';
-    lfoDragPill.title = 'Drag active LFO onto any knob (or click to arm & click any knob)';
+    lfoDragPill.title = 'Drag active LFO onto any knob (or click to arm and click any knob)';
     attachModSourceDrag(lfoDragPill, () => 'lfo' + activeLfo, (e) => {
       toggleArmModSource(lfoDragPill, 'lfo' + activeLfo, e);
     });
@@ -2251,9 +2260,9 @@ export function mountAnalogConsole(controller, opts = {}) {
 
       const kRow = el('div', 'ac-knob-row');
       kRow.appendChild(createKnob({ id: m + '.rate', label: 'RATE', size: 30 }));
-      kRow.appendChild(createKnob({ id: m + '.rise', label: 'RISE', size: 30 }));
+      kRow.appendChild(createKnob({ id: m + '.rise', label: 'FADE', size: 30 }));
       kRow.appendChild(createKnob({ id: m + '.delay', label: 'DLY', size: 30 }));
-      kRow.appendChild(createKnob({ id: m + '.smooth', label: 'SMTH', size: 30 }));
+      kRow.appendChild(createKnob({ id: m + '.smooth', label: 'SMOOTH', size: 30 }));
       kRow.appendChild(createKnob({ id: m + '.phase', label: 'PHS', size: 30 }));
       body.appendChild(kRow);
 
@@ -2615,7 +2624,7 @@ export function mountAnalogConsole(controller, opts = {}) {
 
     const hint = el('span');
     hint.style.cssText = 'margin-left:auto;font-size:10px;color:var(--ac-text-dim);';
-    hint.textContent = 'Stackable unlimited FX modules (up to 24 slots) + multi-band Splitters';
+    hint.textContent = 'Stackable rack modules (up to 24 slots) and multi-band splitters';
     fxTopBar.appendChild(hint);
 
     fxLayout.appendChild(fxSidebar);
@@ -2656,7 +2665,7 @@ export function mountAnalogConsole(controller, opts = {}) {
     addSel.style.flex = '1';
     const phOpt = document.createElement('option');
     phOpt.value = '';
-    phOpt.textContent = '+ Add FX Module...';
+    phOpt.textContent = '+ Add Rack Module...';
     addSel.appendChild(phOpt);
     fxModuleTypes.forEach((t) => {
       const o = document.createElement('option');
@@ -2679,7 +2688,7 @@ export function mountAnalogConsole(controller, opts = {}) {
     if (list.length === 0) {
       const emptySide = el('div');
       emptySide.style.cssText = 'color:var(--ac-text-dim);font-size:10px;padding:12px 4px;text-align:center;';
-      emptySide.textContent = 'No modules on ' + activeFxBus.toUpperCase() + '. Use + Add FX Module above.';
+      emptySide.textContent = 'No modules on ' + activeFxBus.toUpperCase() + '. Use + Add Rack Module above.';
       chainList.appendChild(emptySide);
 
       const emptyDeck = el('div', 'ac-empty-rack');
@@ -2687,7 +2696,7 @@ export function mountAnalogConsole(controller, opts = {}) {
         '<div style="font-size:13px;font-weight:700;color:var(--ac-brass);letter-spacing:0.12em;">EMPTY ' +
         activeFxBus.toUpperCase() +
         ' RACK</div>' +
-        '<div style="font-size:11px;max-width:380px;line-height:1.5;">Add stackable analog FX modules from the sidebar (Distortion, Bode Frequency Shifter, Convolve, Chorus, Phaser, Flanger, Equalizer, Reverb, Delay, Compressor, Utility, Hyper, or Multi-Band Splitters).</div>';
+        '<div style="font-size:11px;max-width:380px;line-height:1.5;">Add stackable rack modules from the sidebar (Distortion, Bode Frequency Shifter, Convolve, Chorus, Phaser, Flanger, Equalizer, Reverb, Delay, Compressor, Utility, Hyper, or Multi-Band Splitters).</div>';
       const quickRow = el('div');
       quickRow.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin-top:4px;';
       ['distortion', 'bode', 'chorus', 'delay', 'reverb', 'convolve', 'splitter_lmh'].forEach((qt) => {
@@ -2761,7 +2770,7 @@ export function mountAnalogConsole(controller, opts = {}) {
           bSel.style.flex = '1';
           const opt0 = document.createElement('option');
           opt0.value = '';
-          opt0.textContent = '+ ' + bd.label + ' FX...';
+          opt0.textContent = '+ ' + bd.label + ' Module...';
           bSel.appendChild(opt0);
           nonSplitterTypes.forEach((nt) => {
             const o = document.createElement('option');
@@ -2865,7 +2874,7 @@ export function mountAnalogConsole(controller, opts = {}) {
         const spNote = el('div');
         spNote.style.cssText =
           'font-size:9.5px;color:var(--ac-teal);border-top:1px solid rgba(94,234,212,0.18);padding-top:6px;line-height:1.4;';
-        spNote.textContent = 'Add band FX in the left sidebar under this splitter to process each band independently.';
+        spNote.textContent = 'Add band modules in the left sidebar under this splitter to process each band independently.';
         cBody.appendChild(spNote);
       }
 
@@ -2917,7 +2926,7 @@ export function mountAnalogConsole(controller, opts = {}) {
       const empty = el('div', 'ac-empty-rack');
       empty.style.height = '100%';
       empty.innerHTML =
-        '<div style="font-size:13px;font-weight:700;color:var(--ac-brass);letter-spacing:0.12em;">MODULATION MATRIX EMPTY</div>' +
+        '<div style="font-size:13px;font-weight:700;color:var(--ac-brass);letter-spacing:0.12em;">NO MODULATION ROUTES</div>' +
         '<div style="font-size:11px;max-width:380px;line-height:1.5;">Click "+ Add Mod Row" or type in the Whisper Bar (for example: "lfo 1 to filter 1 cutoff" or "macro 2 controls delay mix").</div>';
       matrixWrap.appendChild(empty);
       return;
