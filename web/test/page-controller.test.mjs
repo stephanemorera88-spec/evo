@@ -935,7 +935,7 @@ test('one C2 latch across both views, edits and blur', async (t) => {
     await ctl.restore();
     const ui = mountAnalogConsole(ctl);
     ui.setViewMode('console');
-    const hold = dom.walkAll(dom.body, n => n.textContent === 'Hold C2')[0];
+    const hold = dom.walkAll(dom.body, n => (n.textContent || '').trim().toLowerCase() === 'hold c2')[0];
     hold.dispatch('click');
     assert.equal(ctl.holdLatchEnabled, true);
     ui.setViewMode('creature');
