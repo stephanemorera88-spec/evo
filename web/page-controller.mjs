@@ -105,6 +105,41 @@ export function macroNamesFromPatch(patch) {
   return Object.freeze(out);
 }
 
+const isSlotBypassed = (v) => v === true || v === 1;
+
+function findActiveFxSlot(patch, type) {
+  for (const bus of ['main', 'bus1', 'bus2']) {
+    const list = patch?.fx?.[bus];
+    if (!Array.isArray(list)) continue;
+    const idx = list.findIndex((s) => s && s.type === type && !isSlotBypassed(s.params?.bypass));
+    if (idx >= 0) return `fx.${bus}[${idx}]`;
+  }
+  return null;
+}
+
+function hasAudibleLfo1Route(patch) {
+  const rows = Array.isArray(patch?.matrix) ? patch.matrix : [];
+  for (const r of rows) {
+    if (!r || isSlotBypassed(r.bypass) || r.source !== 'lfo1') continue;
+    if (Math.abs(Number(r.amount) || 0) <= 1e-3) continue;
+    if (r.aux && r.aux !== 'none') {
+      if (/^macro[1-8]$/.test(r.aux) && Math.abs(Number(patch?.[r.aux]?.value) || 0) <= 1e-3) {
+        continue;
+      }
+    }
+    if (/^filter([12])\./.test(r.target) && !patch?.[r.target.slice(0, 7)]?.on) {
+      continue;
+    }
+    const slotMatch = /^fx\.(main|bus1|bus2)\[(\d+)\]\./.exec(String(r.target || ''));
+    if (slotMatch) {
+      const slot = patch?.fx?.[slotMatch[1]]?.[Number(slotMatch[2])];
+      if (!slot || isSlotBypassed(slot.params?.bypass)) continue;
+    }
+    return true;
+  }
+  return false;
+}
+
 function enableAndFeedFilter1Ops(startPatch) {
   const ops = [];
   if (!startPatch?.filter1?.on) {
@@ -123,127 +158,177 @@ function filterCutoffSweep(schema, startPatch, totalDy, sensitivity) {
   const minHz = cutoffDef?.min ?? 20;
   const maxHz = cutoffDef?.max ?? 20000;
   const defSpec = cutoffDef ?? { min: minHz, max: maxHz, scale: 'log' };
-  // When Filter 1 starts off, the sound is unfiltered, so sweeping begins from fully open (maxHz).
-  const baseHz = startPatch?.filter1?.on
-    ? clamp(Number(startPatch.filter1.cutoff) || 2000, minHz, maxHz)
-    : maxHz;
+  const baseHz = clamp(Number(startPatch?.filter1?.cutoff) || 2000, minHz, maxHz);
   const startNorm = clamp01(toNorm(defSpec, baseHz));
   const nextNorm = clamp01(startNorm - totalDy * sensitivity);
   return Math.round(clamp(fromNorm(defSpec, nextNorm), minHz, maxHz));
 }
 
-// Pure mapping from initial patch + sculpt zone + locked axis + normalized drag displacement
-// to validated Operations and HUD readout. Never mutates `startPatch`.
+// Pure mapping from initial patch + sculpt zone + active axis ('v' | 'h' | 'xy') + normalized drag
+// displacement to validated Operations and HUD readout. Never mutates `startPatch`.
 export function buildSculptOps(schema, startPatch, zone, axis, totalDx, totalDy) {
   const z = zone || 'crown';
+  const doV = axis === 'v' || axis === 'xy';
+  const doH = axis === 'h' || axis === 'xy' || !doV;
 
   if (z === 'core') {
-    if (axis === 'v') {
-      const warmth = round2(clamp01((startPatch?.analog?.warmth ?? 0.25) - totalDy * 1.4));
-      return {
-        ops: [{ op: 'set', target: 'analog.warmth', value: warmth }],
-        hud: `CORE \u00b7 Warmth ${Math.round(warmth * 100)}%`,
-      };
+    const ops = [];
+    const hudParts = [];
+    if (doV) {
+      const warmth = round2(clamp01((startPatch?.analog?.warmth ?? 0.25) - totalDy * 2.2));
+      ops.push({ op: 'set', target: 'analog.warmth', value: warmth });
+      hudParts.push(`Warmth ${Math.round(warmth * 100)}%`);
     }
-    const drift = round2(clamp01((startPatch?.analog?.drift ?? 0.15) + totalDx * 1.4));
+    if (doH) {
+      const drift = round2(clamp01((startPatch?.analog?.drift ?? 0.15) + totalDx * 2.2));
+      ops.push({ op: 'set', target: 'analog.drift', value: drift });
+      hudParts.push(`${doV ? 'Drift' : 'Analog Drift'} ${Math.round(drift * 100)}%`);
+    }
     return {
-      ops: [{ op: 'set', target: 'analog.drift', value: drift }],
-      hud: `CORE \u00b7 Analog Drift ${Math.round(drift * 100)}%`,
+      ops,
+      hud: `CORE \u00b7 ${hudParts.join(' \u00b7 ')}`,
     };
   }
 
   if (z === 'wings') {
-    if (axis === 'v') {
-      const ops = [];
+    const ops = [];
+    const hudParts = [];
+    if (doV) {
       if (startPatch?.oscA?.warp1?.mode === 'off') {
         ops.push(
           { op: 'set', target: 'oscA.warp1.mode', value: 'fm' },
           { op: 'set', target: 'oscA.warp1.source', value: 'oscB' },
         );
       }
-      const amt = round2(clamp01((startPatch?.oscA?.warp1?.amount ?? 0) - totalDy * 1.1));
+      const amt = round2(clamp01((startPatch?.oscA?.warp1?.amount ?? 0) - totalDy * 2.0));
       ops.push({ op: 'set', target: 'oscA.warp1.amount', value: amt });
-      return {
-        ops,
-        hud: `WINGS \u00b7 Osc A Warp ${Math.round(amt * 100)}%`,
-      };
+      hudParts.push(`${doH ? 'Warp' : 'Osc A Warp'} ${Math.round(amt * 100)}%`);
     }
-    const ops = [];
-    if ((startPatch?.oscA?.unison?.count ?? 1) < 3) {
-      ops.push({ op: 'set', target: 'oscA.unison.count', value: 3 });
+    if (doH) {
+      if ((startPatch?.oscA?.unison?.count ?? 1) < 3) {
+        ops.push({ op: 'set', target: 'oscA.unison.count', value: 3 });
+      }
+      const width = round2(clamp01((startPatch?.oscA?.unison?.width ?? 0.8) + totalDx * 1.8));
+      const detune = round2(clamp01((startPatch?.oscA?.unison?.detune ?? 0.25) + totalDx * 1.3));
+      ops.push(
+        { op: 'set', target: 'oscA.unison.width', value: width },
+        { op: 'set', target: 'oscA.unison.detune', value: detune },
+      );
+      if (totalDx > 0) {
+        const utilSlot = findActiveFxSlot(startPatch, 'utility');
+        if (utilSlot) {
+          const uL = lookup(schema, `${utilSlot}.width`, startPatch);
+          const curUtilWidth = uL.error ? 1 : (uL.read() ?? 1);
+          if (curUtilWidth < 1) {
+            const nextUtilWidth = round2(clamp(curUtilWidth + totalDx * 1.8, 0, 1));
+            ops.push({ op: 'set', target: `${utilSlot}.width`, value: nextUtilWidth });
+          }
+        }
+      }
+      hudParts.push(`Width ${Math.round(width * 100)}% \u00b7 Detune ${Math.round(detune * 100)}%`);
     }
-    const width = round2(clamp01((startPatch?.oscA?.unison?.width ?? 0.8) + totalDx * 1.3));
-    const detune = round2(clamp01((startPatch?.oscA?.unison?.detune ?? 0.25) + totalDx * 0.65));
-    ops.push(
-      { op: 'set', target: 'oscA.unison.width', value: width },
-      { op: 'set', target: 'oscA.unison.detune', value: detune },
-    );
     return {
       ops,
-      hud: `WINGS \u00b7 Width ${Math.round(width * 100)}% \u00b7 Detune ${Math.round(detune * 100)}%`,
+      hud: `WINGS \u00b7 ${hudParts.join(' \u00b7 ')}`,
     };
   }
 
   if (z === 'halo') {
-    if (axis === 'v') {
-      const sp = findSlot(startPatch, 'bode') || findSlot(startPatch, 'reverb') || findSlot(startPatch, 'delay');
+    const ops = [];
+    const hudParts = [];
+    let filter1Queued = false;
+    const ensureFilter1 = () => {
+      if (!filter1Queued) {
+        ops.push(...enableAndFeedFilter1Ops(startPatch));
+        filter1Queued = true;
+      }
+    };
+    if (doV) {
+      const sp =
+        findActiveFxSlot(startPatch, 'bode') ||
+        findActiveFxSlot(startPatch, 'reverb') ||
+        findActiveFxSlot(startPatch, 'delay') ||
+        findSlot(startPatch, 'bode') ||
+        findSlot(startPatch, 'reverb') ||
+        findSlot(startPatch, 'delay');
       if (sp) {
+        const bL = lookup(schema, `${sp}.bypass`, startPatch);
+        if (!bL.error && isSlotBypassed(bL.read())) {
+          ops.push({ op: 'set', target: `${sp}.bypass`, value: 0 });
+        }
         const L = lookup(schema, `${sp}.mix`, startPatch);
         const curMix = L.error ? 0.25 : (L.read() ?? 0.25);
-        const mix = round2(clamp01(curMix - totalDy * 1.3));
+        const mix = round2(clamp01(curMix - totalDy * 2.0));
         const slotType = L.slot?.type ?? 'space';
-        return {
-          ops: [{ op: 'set', target: `${sp}.mix`, value: mix }],
-          hud: `HALO \u00b7 ${slotType.toUpperCase()} Mix ${Math.round(mix * 100)}%`,
-        };
+        ops.push({ op: 'set', target: `${sp}.mix`, value: mix });
+        hudParts.push(`${slotType.toUpperCase()} Mix ${Math.round(mix * 100)}%`);
+      } else {
+        ensureFilter1();
+        const cutoff = filterCutoffSweep(schema, startPatch, totalDy, 2.0);
+        ops.push({ op: 'set', target: 'filter1.cutoff', value: cutoff });
+        hudParts.push(`Filter Cutoff ${cutoff} Hz`);
       }
-      const cutoff = filterCutoffSweep(schema, startPatch, totalDy, 1.25);
-      return {
-        ops: [...enableAndFeedFilter1Ops(startPatch), { op: 'set', target: 'filter1.cutoff', value: cutoff }],
-        hud: `HALO \u00b7 Filter Cutoff ${cutoff} Hz`,
-      };
     }
-    const ops = [];
-    if (startPatch?.lfo1?.sync !== 0) {
-      ops.push({ op: 'set', target: 'lfo1.sync', value: 0 });
+    if (doH) {
+      if (startPatch?.lfo1?.sync !== 0) {
+        ops.push({ op: 'set', target: 'lfo1.sync', value: 0 });
+      }
+      if (startPatch?.lfo1?.mode === 'envelope') {
+        ops.push({ op: 'set', target: 'lfo1.mode', value: 'trigger' });
+      }
+      if (!hasAudibleLfo1Route(startPatch)) {
+        const rackFilter = !startPatch?.filter1?.on && !filter1Queued ? findActiveFxSlot(startPatch, 'filter') : null;
+        let modTarget = 'filter1.cutoff';
+        let modAmount = 0.35;
+        if (rackFilter) {
+          modTarget = `${rackFilter}.cutoff`;
+          modAmount = -0.32;
+        } else {
+          ensureFilter1();
+        }
+        const matrixRows = Array.isArray(startPatch?.matrix) ? startPatch.matrix : [];
+        const hasGatedCopy = matrixRows.some((r) => r && r.source === 'lfo1' && r.target === modTarget);
+        if (hasGatedCopy && matrixRows.length < 32) {
+          ops.push({ op: 'addRow', source: 'lfo1', target: modTarget, amount: modAmount });
+        } else {
+          ops.push({ op: 'modulate', source: 'lfo1', target: modTarget, amount: modAmount, unbypass: true });
+        }
+      }
+      const rateDef = lookup(schema, 'lfo1.rate', startPatch).def;
+      const minRate = Math.max(rateDef?.min ?? 0.01, 0.1);
+      const maxRate = Math.min(rateDef?.max ?? 1000, 24);
+      const baseRate = clamp(Number(startPatch?.lfo1?.rate) || 2, minRate, maxRate);
+      const rate = round2(clamp(baseRate * Math.exp(totalDx * 3.8), minRate, maxRate));
+      ops.push({ op: 'set', target: 'lfo1.rate', value: rate });
+      hudParts.push(`LFO 1 Rate ${rate.toFixed(2)} Hz`);
     }
-    const rateDef = lookup(schema, 'lfo1.rate', startPatch).def;
-    const minRate = Math.max(rateDef?.min ?? 0.01, 0.1);
-    const maxRate = Math.min(rateDef?.max ?? 1000, 24);
-    const baseRate = clamp(Number(startPatch?.lfo1?.rate) || 2, minRate, maxRate);
-    const rate = round2(clamp(baseRate * Math.exp(totalDx * 2.2), minRate, maxRate));
-    ops.push({ op: 'set', target: 'lfo1.rate', value: rate });
     return {
       ops,
-      hud: `HALO \u00b7 LFO 1 Rate ${rate.toFixed(2)} Hz`,
+      hud: `HALO \u00b7 ${hudParts.join(' \u00b7 ')}`,
     };
   }
 
   // Default: Crown (Filter 1 cutoff vertically, Filter 1 resonance & drive horizontally).
   // Crown sits in the top third of the canvas, so 3.0x lets an upward stroke reach 20 kHz cleanly.
-  if (axis === 'v') {
-    const cutoff = filterCutoffSweep(schema, startPatch, totalDy, 3.0);
-    return {
-      ops: [...enableAndFeedFilter1Ops(startPatch), { op: 'set', target: 'filter1.cutoff', value: cutoff }],
-      hud: `CROWN \u00b7 Filter 1 Cutoff ${cutoff} Hz`,
-    };
-  }
-
-  const cutoffDef = lookup(schema, 'filter1.cutoff', startPatch).def;
-  const maxHz = cutoffDef?.max ?? 20000;
   const ops = [...enableAndFeedFilter1Ops(startPatch)];
-  if (!startPatch?.filter1?.on) {
-    ops.push({ op: 'set', target: 'filter1.cutoff', value: maxHz });
+  const hudParts = [];
+  if (doV) {
+    const cutoff = filterCutoffSweep(schema, startPatch, totalDy, 3.0);
+    ops.push({ op: 'set', target: 'filter1.cutoff', value: cutoff });
+    hudParts.push(`${doH ? 'Cutoff' : 'Filter 1 Cutoff'} ${cutoff} Hz`);
   }
-  const res = round2(clamp01((startPatch?.filter1?.res ?? 0.15) + totalDx * 1.2));
-  const drive = round2(clamp01((startPatch?.filter1?.drive ?? 0) + totalDx * 0.9));
-  ops.push(
-    { op: 'set', target: 'filter1.res', value: res },
-    { op: 'set', target: 'filter1.drive', value: drive },
-  );
+  if (doH) {
+    const res = round2(clamp01((startPatch?.filter1?.res ?? 0.15) + totalDx * 1.6));
+    const drive = round2(clamp01((startPatch?.filter1?.drive ?? 0) + totalDx * 1.4));
+    ops.push(
+      { op: 'set', target: 'filter1.res', value: res },
+      { op: 'set', target: 'filter1.drive', value: drive },
+    );
+    hudParts.push(`Res ${Math.round(res * 100)}% \u00b7 Drive ${Math.round(drive * 100)}%`);
+  }
   return {
     ops,
-    hud: `CROWN \u00b7 Res ${Math.round(res * 100)}% \u00b7 Drive ${Math.round(drive * 100)}%`,
+    hud: `CROWN \u00b7 ${hudParts.join(' \u00b7 ')}`,
   };
 }
 
@@ -320,6 +405,7 @@ export function createPageController(schema, opts = {}) {
   refreshModelAdapter();
 
   const patchListeners = new Set();
+  const patchPreviewListeners = new Set();
   const featureListeners = new Set();
   const echoListeners = new Set();
   const awakeListeners = new Set();
@@ -588,6 +674,10 @@ export function createPageController(schema, opts = {}) {
 
   function notifyPatchChange(echoMsg, result = null) {
     emit(patchListeners, 'ui patch listener', echoMsg, result);
+  }
+
+  function notifyPatchPreview(hudText = null) {
+    emit(patchPreviewListeners, 'ui patch preview listener', hudText);
   }
 
   function emitZoneHud(textOrNull) {
@@ -1027,6 +1117,19 @@ export function createPageController(schema, opts = {}) {
     return currentSignals;
   }
 
+  function resolveCanvasSpan(width, height, canvasRect) {
+    if (canvasRect && canvasRect.width > 0 && canvasRect.height > 0) {
+      return {
+        w: Math.max(1, canvasRect.width),
+        h: Math.max(1, canvasRect.height),
+      };
+    }
+    return {
+      w: Math.max(1, width),
+      h: Math.max(1, height),
+    };
+  }
+
   function resolveCanvasCoords(clientX, clientY, width, height, canvasRect) {
     if (canvasRect && canvasRect.width > 0 && canvasRect.height > 0) {
       return {
@@ -1042,17 +1145,18 @@ export function createPageController(schema, opts = {}) {
 
   function beginSculpt({ pointerId = 1, clientX = 0, clientY = 0, width = 1120, height = 700, canvasRect = null, zoneAt = null } = {}) {
     awaken(true);
-    const w = Math.max(1, width);
-    const h = Math.max(1, height);
-    const nx = clientX / w;
-    const ny = clamp01(1.0 - clientY / h);
+    const viewW = Math.max(1, width);
+    const viewH = Math.max(1, height);
+    const span = resolveCanvasSpan(viewW, viewH, canvasRect);
+    const pt = resolveCanvasCoords(clientX, clientY, viewW, viewH, canvasRect);
+    const nx = clamp01(pt.x);
+    const ny = clamp01(1.0 - pt.y);
 
-    // Single-note sound audition by screen region: left = C2, center = C3, right = C4.
+    // Single-note sound audition by canvas region: left = C2, center = C3, right = C4.
     const midiNote = nx < 0.38 ? 36 : nx < 0.68 ? 48 : 60;
     const noteKey = canPreview() ? `ptr_${pointerId}` : null;
     if (noteKey) triggerVoice(noteKey, midiNote, 0.72 + 0.25 * ny);
 
-    const pt = resolveCanvasCoords(clientX, clientY, w, h, canvasRect);
     const rawZone = typeof zoneAt === 'function' ? zoneAt(pt.x, pt.y) : screenZoneAt(pt.x, pt.y);
     const zone = sculptZoneFromCreatureZone(rawZone);
 
@@ -1061,14 +1165,16 @@ export function createPageController(schema, opts = {}) {
       noteKey,
       x0: clientX,
       y0: clientY,
-      width: w,
-      height: h,
+      width: span.w,
+      height: span.h,
       zone,
       sculpting: false,
       axis: null,
       beforeSnapshot: null,
       startPatch: null,
       lastOps: [],
+      previewedIds: new Set(),
+      previewedStructural: false,
     };
     return { zone, midiNote, noteKey };
   }
@@ -1083,14 +1189,15 @@ export function createPageController(schema, opts = {}) {
     zoneAt = null,
     consoleActive = false,
   } = {}) {
-    const w = Math.max(1, width);
-    const h = Math.max(1, height);
-    const pt = resolveCanvasCoords(clientX, clientY, w, h, canvasRect);
-    pointer.x = pt.x;
-    pointer.y = pt.y;
+    const viewW = Math.max(1, width);
+    const viewH = Math.max(1, height);
+    const pt = resolveCanvasCoords(clientX, clientY, viewW, viewH, canvasRect);
+    const activeDrag = sculptDrag && sculptDrag.id === pointerId;
+    pointer.x = activeDrag ? clamp01(pt.x) : pt.x;
+    pointer.y = activeDrag ? clamp01(pt.y) : pt.y;
     activity.input(now() * 0.001);
 
-    const nearBottom = isAwake && clientY > h * 0.84;
+    const nearBottom = !consoleActive && isAwake && clientY > viewH * 0.84;
 
     if (!consoleActive && isAwake && (!sculptDrag || !sculptDrag.sculpting)) {
       const rawZ = typeof zoneAt === 'function' ? zoneAt(pt.x, pt.y) : screenZoneAt(pt.x, pt.y);
@@ -1098,43 +1205,69 @@ export function createPageController(schema, opts = {}) {
       emitZoneHud(ZONE_HINTS[hz]);
     }
 
-    if (!sculptDrag || sculptDrag.id !== pointerId) {
+    if (!activeDrag) {
       return { sculpting: false, nearBottom };
     }
 
+    const dxPx = clientX - sculptDrag.x0;
+    const dyPx = clientY - sculptDrag.y0;
     if (!sculptDrag.sculpting) {
-      if (Math.hypot(clientX - sculptDrag.x0, clientY - sculptDrag.y0) < SCULPT_THRESHOLD_PX) {
+      if (Math.hypot(dxPx, dyPx) < SCULPT_THRESHOLD_PX) {
         return { sculpting: false, nearBottom };
       }
       sculptDrag.sculpting = true;
-      sculptDrag.axis = Math.abs(clientX - sculptDrag.x0) > Math.abs(clientY - sculptDrag.y0) ? 'h' : 'v';
+      sculptDrag.axis = Math.abs(dxPx) > Math.abs(dyPx) ? 'h' : 'v';
       sculptDrag.beforeSnapshot = snapshotPatch();
       sculptDrag.startPatch = JSON.parse(sculptDrag.beforeSnapshot);
     }
 
-    const totalDx = (clientX - sculptDrag.x0) / w;
-    const totalDy = (clientY - sculptDrag.y0) / h;
-    const { ops, hud } = buildSculptOps(
-      schema,
-      sculptDrag.startPatch,
-      sculptDrag.zone,
-      sculptDrag.axis,
-      totalDx,
-      totalDy,
-    );
+    const hasH = Math.abs(dxPx) >= SCULPT_THRESHOLD_PX;
+    const hasV = Math.abs(dyPx) >= SCULPT_THRESHOLD_PX;
+    if (hasH && hasV) sculptDrag.axis = 'xy';
+    else if (hasH) sculptDrag.axis = 'h';
+    else if (hasV) sculptDrag.axis = 'v';
+
+    const span = resolveCanvasSpan(sculptDrag.width, sculptDrag.height, canvasRect);
+    const totalDx = dxPx / span.w;
+    const totalDy = dyPx / span.h;
+    const inOrigin = Math.hypot(dxPx, dyPx) < SCULPT_THRESHOLD_PX;
+    const { ops, hud } = inOrigin
+      ? { ops: [], hud: ZONE_HINTS[sculptDrag.zone] }
+      : buildSculptOps(
+          schema,
+          sculptDrag.startPatch,
+          sculptDrag.zone,
+          sculptDrag.axis,
+          totalDx,
+          totalDy,
+        );
     sculptDrag.lastOps = ops;
 
     // Preview against the clean pre-drag snapshot so reversing direction never accumulates drift.
     session.patch = JSON.parse(sculptDrag.beforeSnapshot);
     const preview = applyDirect(session, ops, { history: false });
     codec.ensurePatchShape(session.patch);
+    const writtenNow = new Set();
     for (const wr of preview.writes) {
-      if (!/^matrix\[/.test(wr.id)) pendingPreviewWrites.set(wr.id, wr.to);
+      if (!/^matrix\[/.test(wr.id)) {
+        pendingPreviewWrites.set(wr.id, wr.to);
+        sculptDrag.previewedIds.add(wr.id);
+        writtenNow.add(wr.id);
+      }
     }
-    if (preview.structural) pendingPreviewStructural = true;
-    pendingPreviewRampMs = 40;
+    // Reversing back to beforeSnapshot yields same === true (no write in preview.writes);
+    // restore any previously previewed engine target to its exact current patch value.
+    for (const id of sculptDrag.previewedIds) {
+      if (writtenNow.has(id)) continue;
+      const L = lookup(schema, id, session.patch);
+      if (!L.error) pendingPreviewWrites.set(L.def.id, L.read());
+    }
+    if (preview.structural) sculptDrag.previewedStructural = true;
+    if (preview.structural || sculptDrag.previewedStructural) pendingPreviewStructural = true;
+    pendingPreviewRampMs = 18;
 
     if (hud) emitZoneHud(hud);
+    notifyPatchPreview(hud);
     return { sculpting: true, zone: sculptDrag.zone, axis: sculptDrag.axis, ops, hud, nearBottom };
   }
 
@@ -1159,7 +1292,23 @@ export function createPageController(schema, opts = {}) {
     syncMacroNames();
     if (dr.kind === 'applied') markPresetDirty();
 
-    const payload = codec.encodeSessionResult(session.patch, dr, { rampMs: 40 });
+    const payload = codec.encodeSessionResult(session.patch, dr, { rampMs: 25 });
+    if (drag.previewedIds.size > 0) {
+      const seen = new Set(payload.writes.map((w) => w.index));
+      for (const id of drag.previewedIds) {
+        const L = lookup(schema, id, session.patch);
+        if (!L.error) {
+          const w = codec.writeFor(session.patch, L.def.id, L.read(), 25);
+          if (w && !seen.has(w.index)) {
+            seen.add(w.index);
+            payload.writes.push(w);
+          }
+        }
+      }
+    }
+    if (drag.previewedStructural && !payload.rack) {
+      payload.rack = codec.engineRack(session.patch);
+    }
     if (await pushToHost(payload.writes, payload.rack, true) < 0) return { sculpted: false };
     plog(`drag: ${dr.echo}`);
     emitEcho(dr.echo);
@@ -1176,11 +1325,13 @@ export function createPageController(schema, opts = {}) {
       pendingPreviewWrites.clear();
       pendingPreviewStructural = false;
       session.patch = codec.ensurePatchShape(JSON.parse(drag.beforeSnapshot));
+      notifyPatchPreview(null);
       if (previewSent) return resync(0);
     }
   }
 
   function leaveCanvas() {
+    if (sculptDrag) return;
     pointer.x = -1;
     pointer.y = -1;
     emitZoneHud(null);
@@ -1321,6 +1472,7 @@ export function createPageController(schema, opts = {}) {
     setGeminiKey,
 
     onPatchChange: (fn) => subscribe(patchListeners, fn),
+    onPatchPreview: (fn) => subscribe(patchPreviewListeners, fn),
     onFeatures: (fn) => subscribe(featureListeners, fn),
     onEcho: (fn) => subscribe(echoListeners, fn),
     onHoldChange: (fn) => subscribe(holdListeners, fn),

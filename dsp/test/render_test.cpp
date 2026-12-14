@@ -299,7 +299,8 @@ static void heldEdits (int& pass, int& fail)
         const std::pair<const char*, float> edits[] = {
             { "oscA.wavetable", (float) Cat::wavetables::brass }, { "oscA.wtPos", 0.1f },
             { "filter1.cutoff", 400.f }, { "env1.sustain", 0.35f }, { "lfo1.rate", 4.f },
-            { "macro1.value", 0.8f }, { "master.level", 0.5f }
+            { "macro1.value", 0.8f }, { "master.level", 0.5f },
+            { "analog.warmth", 0.9f }, { "analog.drift", 0.85f }
         };
         for (auto [id, value] : edits)
             check (id, [&] (Core& c) { c.setParamTarget (pid (id), value, 18.f); });
@@ -311,6 +312,37 @@ static void heldEdits (int& pass, int& fail)
             rack.rows[0].amount = 0.38f;
             c.publishRack (rack);
         });
+    }
+
+    // Sustained analog drift wander: after 4 seconds of hold, high drift (> 0.15) maintains active
+    // multi-cent VCO wander instead of decaying toward zero, while default 0.15 stays subtle.
+    {
+        auto measureTailDriftRms = [] (float driftVal) {
+            evo::AnalogDrift d;
+            d.seedForVoice (0);
+            constexpr float sr = 48000.f;
+            constexpr int sub = 32;
+            const int warmupSteps = (int) ((4.0f * sr) / sub);
+            const int measureSteps = (int) ((4.0f * sr) / sub);
+            for (int i = 0; i < warmupSteps; ++i) (void) d.stepCents (driftVal, sub, sr);
+            double sum = 0.0, sumSq = 0.0;
+            for (int i = 0; i < measureSteps; ++i)
+            {
+                const double c = d.stepCents (driftVal, sub, sr);
+                sum += c;
+                sumSq += c * c;
+            }
+            const double mean = sum / measureSteps;
+            const double var = std::max (0.0, sumSq / measureSteps - mean * mean);
+            return std::sqrt (var);
+        };
+        const double rmsDefault = measureTailDriftRms (0.15f);
+        const double rmsHigh = measureTailDriftRms (0.90f);
+        const bool driftOk = rmsDefault < 0.5 && rmsHigh > 3.0;
+        std::printf ("%-60s def %.3fc high %.3fc  %s\n",
+                     "sustained held-note analog drift maintains wander above 0.15",
+                     rmsDefault, rmsHigh, driftOk ? "PASS" : "FAIL");
+        driftOk ? ++pass : ++fail;
     }
 }
 

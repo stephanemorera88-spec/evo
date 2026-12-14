@@ -117,23 +117,26 @@ struct AnalogWarmthStage
     {
         if (warmth01 <= 1e-4f) return;
         const float w = std::clamp (warmth01, 0.f, 1.f);
-        const float drive = 1.f + w * 2.4f;
-        const float bias = 0.08f * w;
-        const float lpAlpha = 1.f - std::exp (-kDspTwoPi * (14500.f - 4500.f * w) / std::max (sr, 8000.f));
+        const float excess = std::max (0.f, (w - 0.25f) / 0.75f);
+        const float drive = 1.f + w * 2.4f + excess * 3.2f;
+        const float makeup = 1.f + excess * 0.28f;
+        const float bias = 0.08f * w + 0.14f * excess;
+        const float cutoffHz = 14500.f - 4500.f * w - 6800.f * excess * excess;
+        const float lpAlpha = 1.f - std::exp (-kDspTwoPi * cutoffHz / std::max (sr, 8000.f));
         const float dcAlpha = 1.f - std::exp (-kDspTwoPi * 12.f / std::max (sr, 8000.f));
+        const float roll = std::min (0.82f, 0.35f * w * w + 0.47f * excess * excess);
         float ch[2] = { l, r };
         for (int c = 0; c < 2; ++c)
         {
             const float dry = ch[c];
             // The bias scales with level so silence stays exactly zero.
             const float asymBias = bias * std::tanh (std::abs (dry) * 6.f);
-            // Dividing by drive keeps small signals at unity gain, so warmth adds saturation and no level.
-            float sat = adaa[c].process (dry * drive + asymBias) / drive;
+            // Dividing by drive keeps small signals near unity gain; gentle makeup above 0.25 preserves body.
+            float sat = (adaa[c].process (dry * drive + asymBias) / drive) * makeup;
             dcState[c] += (sat - dcState[c]) * dcAlpha;
             sat -= dcState[c];
-            // The rolloff grows with w squared so the default warmth stays bright.
+            // The rolloff stays bright at default warmth (0.25) and rounds into warm tape sheen toward 1.0.
             sheenState[c] += (sat - sheenState[c]) * lpAlpha;
-            const float roll = 0.35f * w * w;
             const float warm = sat * (1.f - roll) + sheenState[c] * roll;
             ch[c] = dry + (warm - dry) * w;
         }
@@ -174,9 +177,21 @@ struct AnalogDrift
         rngState ^= rngState << 13; rngState ^= rngState >> 17; rngState ^= rngState << 5;
         const float white = (float) (rngState & 0xFFFFFF) / 8388608.f - 1.f;
         const float dt = (float) subSamples / std::max (sr, 8000.f);
-        slow += (white - slow) * std::min (1.f, dt * 0.45f);
-        med += (white - med) * std::min (1.f, dt * 2.2f);
-        return drift01 * (fixedPitchCents + slow * 14.f + med * 4.f);
+        if (drift01 <= 0.1501f)
+        {
+            slow += (white - slow) * std::min (1.f, dt * 0.45f);
+            med += (white - med) * std::min (1.f, dt * 2.2f);
+            return drift01 * (fixedPitchCents + slow * 14.f + med * 4.f);
+        }
+        const float excess = std::clamp ((drift01 - 0.15f) / 0.85f, 0.f, 1.f);
+        const float aSlow = std::min (1.f, dt * (0.45f + 0.65f * excess));
+        const float aMed = std::min (1.f, dt * (2.2f + 4.0f * excess));
+        // Blend smoothly into variance-preserving Ornstein-Uhlenbeck diffusion above default 0.15 drift.
+        const float gSlow = (1.f - excess) * aSlow + excess * std::sqrt (aSlow * (2.f - aSlow));
+        const float gMed = (1.f - excess) * aMed + excess * std::sqrt (aMed * (2.f - aMed));
+        slow = std::clamp (slow * (1.f - aSlow) + white * gSlow, -1.5f, 1.5f);
+        med = std::clamp (med * (1.f - aMed) - white * gMed, -1.5f, 1.5f);
+        return drift01 * (fixedPitchCents + slow * (14.f + 4.f * excess) + med * (4.f + 5.f * excess));
     }
 };
 
