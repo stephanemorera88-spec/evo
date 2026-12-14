@@ -73,7 +73,7 @@ export const ZONE_HINTS = Object.freeze({
 });
 
 export const WAKE_ECHO =
-  'EVO awake \u00b7 type a sentence (add tube distortion, add formant filter, add delay, undo), sculpt anatomy, or hold Space for C2';
+  'EVO awake \u00b7 type a sentence (add tube distortion, add formant filter, add delay, undo), sculpt anatomy, or click Hold C2';
 
 export function evaluateFlaws(signals) {
   const s = signals && typeof signals === 'object' ? signals : {};
@@ -704,6 +704,24 @@ export function createPageController(schema, opts = {}) {
     return applySessionTurnResult(r, { skipAudition: callOpts.skipAudition });
   }
 
+  // JUCE posts these calls in order with applyEdits. Send the end only after the final write.
+  const hostGestures = new Map();
+  function beginHostGesture(id) {
+    if (!/^(macro[1-8]\.value|master\.level)$/.test(id) || hostGestures.has(id)) return false;
+    const index = codec.writeFor(session.patch, id, 0)?.index;
+    if (index == null) return false;
+    hostGestures.set(id, index);
+    host.beginHostGesture?.(index);
+    return true;
+  }
+
+  function endHostGesture(id) {
+    const index = hostGestures.get(id);
+    if (index == null) return;
+    hostGestures.delete(id);
+    host.endHostGesture?.(index);
+  }
+
   // Single-parameter console edit. `history: false` queues live preview frames without undo entries;
   // instant controls (selects, toggles, double-click resets) omit `history: false` to record 1 undo step.
   function editParam(id, value, editOpts = {}) {
@@ -821,7 +839,11 @@ export function createPageController(schema, opts = {}) {
 
   function receiveFeatures(f, timeSec) {
     if (f && typeof f === 'object') Object.assign(feat, f);
-    syncHostParams(session, { macros: feat.macros, level: feat.level });
+    // A delayed meter frame must not replace the last pointer value before commit.
+    const macros = hostGestures.size && Array.isArray(feat.macros)
+      ? feat.macros.map((v, i) => hostGestures.has(`macro${i + 1}.value`) ? undefined : v)
+      : feat.macros;
+    syncHostParams(session, { macros, level: hostGestures.has('master.level') ? undefined : feat.level });
     const tSec = Number.isFinite(timeSec) ? timeSec : now() * 0.001;
     activity.hostParams(tSec, feat.macros, feat.level);
     if (!isAwake && hasSound(feat)) awaken(true);
@@ -1034,7 +1056,7 @@ export function createPageController(schema, opts = {}) {
     emitEcho(
       holdLatchEnabled
         ? 'Sustaining pure C2 reference note for hands-free sound design'
-        : 'C2 latch released \u00b7 Trigger notes via Space, anatomy click, or MIDI',
+        : 'C2 latch released \u00b7 Click the creature or play a MIDI note',
     );
     return holdLatchEnabled;
   }
@@ -1108,6 +1130,8 @@ export function createPageController(schema, opts = {}) {
     redo,
 
     editParam,
+    beginHostGesture,
+    endHostGesture,
     commitParam,
     applyOps,
     flushPreview,
