@@ -10,11 +10,17 @@ import {
   applyConsoleEdit,
   undo as sessionUndo,
   redo as sessionRedo,
+  loadPatch as sessionLoadPatch,
   syncHostParams,
   exportSession,
   importSession,
   migrateSavedJson,
 } from '../lang/session.mjs';
+import {
+  FACTORY_PRESET_CATEGORIES,
+  FACTORY_PRESET_SPECS,
+  buildFactoryPatch,
+} from '../lang/factory-presets.mjs';
 import {
   findSlot,
   lookup,
@@ -320,6 +326,65 @@ export function createPageController(schema, opts = {}) {
   const flawListeners = new Set();
   const zoneHudListeners = new Set();
   const macroNameListeners = new Set();
+  const presetListeners = new Set();
+
+  const factoryPresets = Object.freeze(
+    FACTORY_PRESET_SPECS.map((spec) =>
+      Object.freeze({
+        id: spec.id,
+        name: spec.name,
+        category: spec.category,
+        description: spec.description,
+        auditionNotes: spec.auditionNotes,
+      }),
+    ),
+  );
+  const presetSpecById = new Map(FACTORY_PRESET_SPECS.map((s) => [s.id, s]));
+  const presetMetaById = new Map(factoryPresets.map((p) => [p.id, p]));
+  const presetPatchCache = new Map();
+  const presetJsonCache = new Map();
+
+  let activePresetId = null;
+  let presetDirty = false;
+
+  function getCachedPresetPatch(id) {
+    if (!presetPatchCache.has(id)) {
+      const spec = presetSpecById.get(id);
+      if (!spec) return null;
+      const built = buildFactoryPatch(schema, spec);
+      presetPatchCache.set(id, built);
+      presetJsonCache.set(id, JSON.stringify(built));
+    }
+    return presetPatchCache.get(id);
+  }
+
+  function matchLoadedFactoryPresetId() {
+    if (presetJsonCache.size === 0) return null;
+    const cur = JSON.stringify(session.patch);
+    for (const [id, json] of presetJsonCache) {
+      if (json === cur) return id;
+    }
+    return null;
+  }
+
+  function currentPresetState() {
+    return Object.freeze({
+      id: activePresetId,
+      preset: activePresetId ? (presetMetaById.get(activePresetId) ?? null) : null,
+      dirty: presetDirty,
+    });
+  }
+
+  function emitPresetState() {
+    emit(presetListeners, 'preset listener', currentPresetState());
+  }
+
+  function markPresetDirty() {
+    if (activePresetId && !presetDirty) {
+      presetDirty = true;
+      emitPresetState();
+    }
+  }
 
   const subscribe = (set, fn) => {
     if (typeof fn !== 'function') return () => {};
@@ -351,6 +416,8 @@ export function createPageController(schema, opts = {}) {
   function serializeSession() {
     const snap = JSON.parse(exportSession(session));
     snap.creature = selectedCreature;
+    snap.presetId = activePresetId;
+    snap.presetDirty = presetDirty;
     return JSON.stringify(snap);
   }
 
@@ -384,13 +451,19 @@ export function createPageController(schema, opts = {}) {
       if (id !== requestId) return -1;
       importSession(session, committed);
       if (liveHost) syncHostParams(session, liveHost);
-      selectedCreature = JSON.parse(committed).creature;
+      const prevSnap = JSON.parse(committed);
+      selectedCreature = prevSnap.creature;
+      activePresetId = typeof prevSnap.presetId === 'string' && presetMetaById.has(prevSnap.presetId)
+        ? prevSnap.presetId
+        : null;
+      presetDirty = !!prevSnap.presetDirty && !!activePresetId;
       codec.ensurePatchShape(session.patch);
       pendingPreviewWrites.clear();
       pendingPreviewStructural = false;
       if (sculptDrag?.noteKey) releaseVoice(sculptDrag.noteKey);
       sculptDrag = null;
       syncMacroNames();
+      emitPresetState();
       notifyPatchChange('');
       emitEcho('Engine rejected the edit. Restored the last accepted patch.');
       // A previous preview may have landed even though its final commit failed.
@@ -479,7 +552,7 @@ export function createPageController(schema, opts = {}) {
     else releaseVoice('latch_c2');
   }
 
-  function triggerAuditionPreview() {
+  function triggerAuditionPreview(explicitNote = null) {
     if (holdLatchEnabled) return;
     if (activeVoices.size === 0) {
       // Older hosts lack audio-side arbitration, so fall back to the last meter frame.
@@ -490,7 +563,7 @@ export function createPageController(schema, opts = {}) {
       }
       const p = session.patch;
       const isHighPatch = (p?.oscB?.oct ?? 0) >= 1 && (p?.sub?.on ? p.sub.level : 0) < 0.55;
-      const refNote = isHighPatch ? 48 : 36;
+      const refNote = Number.isFinite(explicitNote) ? explicitNote : (isHighPatch ? 48 : 36);
       const holdMs = (p?.env1?.decay ?? 1000) / 1000 < 0.35 && (p?.env1?.sustain ?? 1) < 0.3 ? 420 : 1650;
       triggerVoice('audition_one_shot', refNote, 0.88);
       auditionTimerId = setTimer(() => {
@@ -564,6 +637,13 @@ export function createPageController(schema, opts = {}) {
           if (parsed && typeof parsed.creature === 'string' && creatures.includes(parsed.creature)) {
             selectedCreature = parsed.creature;
           }
+          if (parsed && typeof parsed.presetId === 'string' && presetMetaById.has(parsed.presetId)) {
+            activePresetId = parsed.presetId;
+            presetDirty = !!parsed.presetDirty;
+          } else {
+            activePresetId = null;
+            presetDirty = false;
+          }
         } catch {}
       } else {
         const savedPatch = await host.getPatch?.();
@@ -589,8 +669,9 @@ export function createPageController(schema, opts = {}) {
     } else {
       syncMacroNames();
     }
+    emitPresetState();
     notifyPatchChange('');
-    return { restored, creature: selectedCreature, patch: session.patch };
+    return { restored, creature: selectedCreature, patch: session.patch, presetId: activePresetId };
   }
 
   function flushPreview(rampMs = pendingPreviewRampMs) {
@@ -639,7 +720,7 @@ export function createPageController(schema, opts = {}) {
     notifyPatchChange(msg, r);
     const audiblyChanged = r.resync || (r.accepted && r.accepted.some((a) => !a.same));
     if (audiblyChanged && !opts.skipAudition) {
-      triggerAuditionPreview();
+      triggerAuditionPreview(opts.auditionNote);
     }
     return r;
   }
@@ -687,13 +768,67 @@ export function createPageController(schema, opts = {}) {
       }${r.asks.length ? ' | ask' : ''}`,
     );
 
+    if (r.resync && /^(start over|reset|init)\b/i.test(text)) {
+      activePresetId = null;
+      presetDirty = false;
+      emitPresetState();
+    } else if (r.resync && /^(undo|redo)\b/i.test(text)) {
+      activePresetId = matchLoadedFactoryPresetId();
+      presetDirty = false;
+      emitPresetState();
+    } else if (r.accepted && r.accepted.some((a) => !a.same)) {
+      markPresetDirty();
+    }
+
     return applySessionTurnResult(r, { skipAudition: callOpts.skipAudition });
+  }
+
+  async function loadPreset(idOrIndex, callOpts = {}) {
+    let spec = null;
+    if (typeof idOrIndex === 'number' && Number.isInteger(idOrIndex)) {
+      spec = FACTORY_PRESET_SPECS[idOrIndex] ?? null;
+    } else if (typeof idOrIndex === 'string') {
+      spec = presetSpecById.get(idOrIndex) ?? null;
+    }
+    if (!spec) return null;
+
+    const patch = getCachedPresetPatch(spec.id);
+    if (!patch) return null;
+
+    awaken(true);
+    flushPreview(0);
+    lastSentence = '';
+    const r = sessionLoadPatch(session, patch, { name: spec.name });
+    activePresetId = spec.id;
+    presetDirty = false;
+    emitPresetState();
+    return applySessionTurnResult(r, {
+      skipAudition: callOpts.skipAudition,
+      auditionNote: spec.auditionNotes?.[0],
+      resyncRampMs: callOpts.rampMs ?? 12,
+    });
+  }
+
+  async function stepPreset(delta = 1, callOpts = {}) {
+    const len = FACTORY_PRESET_SPECS.length;
+    if (!len) return null;
+    const step = delta >= 0 ? 1 : -1;
+    const curIdx = activePresetId ? FACTORY_PRESET_SPECS.findIndex((s) => s.id === activePresetId) : -1;
+    const nextIdx = curIdx < 0
+      ? (step > 0 ? 0 : len - 1)
+      : (curIdx + step + len) % len;
+    return loadPreset(FACTORY_PRESET_SPECS[nextIdx].id, callOpts);
   }
 
   async function undo(callOpts = {}) {
     awaken(true);
     lastSentence = '';
     const r = sessionUndo(session);
+    if (r.resync) {
+      activePresetId = matchLoadedFactoryPresetId();
+      presetDirty = false;
+      emitPresetState();
+    }
     return applySessionTurnResult(r, { skipAudition: callOpts.skipAudition });
   }
 
@@ -701,6 +836,11 @@ export function createPageController(schema, opts = {}) {
     awaken(true);
     lastSentence = '';
     const r = sessionRedo(session);
+    if (r.resync) {
+      activePresetId = matchLoadedFactoryPresetId();
+      presetDirty = false;
+      emitPresetState();
+    }
     return applySessionTurnResult(r, { skipAudition: callOpts.skipAudition });
   }
 
@@ -750,6 +890,7 @@ export function createPageController(schema, opts = {}) {
     }
 
     if (r.kind === 'applied' || macroChanged) {
+      if (r.kind === 'applied') markPresetDirty();
       const payload = codec.encodeSessionResult(session.patch, r, { rampMs: editOpts.rampMs ?? 20 });
       pushToHost(payload.writes, payload.rack, true);
       if (editOpts.echo) emitEcho(editOpts.echoText ?? r.echo);
@@ -774,6 +915,7 @@ export function createPageController(schema, opts = {}) {
     }
 
     if (r.kind === 'applied' || macroChanged) {
+      if (r.kind === 'applied') markPresetDirty();
       const rampMs = commitOpts.rampMs ?? 15;
       const payload = codec.encodeSessionResult(session.patch, r, { rampMs });
       if (!payload.writes.length && !/^matrix\[/.test(id)) {
@@ -817,6 +959,7 @@ export function createPageController(schema, opts = {}) {
     }
 
     if (r.kind === 'applied' || macroChanged) {
+      if (r.kind === 'applied') markPresetDirty();
       const rampMs = opOpts.rampMs ?? 30;
       const payload = codec.encodeSessionResult(session.patch, r, { rampMs });
       if (!payload.writes.length && opOpts.beforeSnapshot != null) {
@@ -1002,6 +1145,7 @@ export function createPageController(schema, opts = {}) {
     });
     codec.ensurePatchShape(session.patch);
     syncMacroNames();
+    if (dr.kind === 'applied') markPresetDirty();
 
     const payload = codec.encodeSessionResult(session.patch, dr, { rampMs: 40 });
     if (await pushToHost(payload.writes, payload.rack, true) < 0) return { sculpted: false };
@@ -1106,6 +1250,10 @@ export function createPageController(schema, opts = {}) {
     get session() { return session; },
     get isAwake() { return isAwake; },
     get selectedCreature() { return selectedCreature; },
+    get activePresetId() { return activePresetId; },
+    get presetDirty() { return presetDirty; },
+    factoryPresets,
+    factoryPresetCategories: FACTORY_PRESET_CATEGORIES,
     get holdLatchEnabled() { return holdLatchEnabled; },
     get qwertyPianoMode() { return qwertyPianoMode; },
     get octaveShift() { return octaveShift; },
@@ -1126,6 +1274,8 @@ export function createPageController(schema, opts = {}) {
     awaken,
     showEcho: emitEcho,
     submitSentence,
+    loadPreset,
+    stepPreset,
     undo,
     redo,
 
@@ -1166,6 +1316,7 @@ export function createPageController(schema, opts = {}) {
     onFlawsChange: (fn) => subscribe(flawListeners, fn),
     onZoneHud: (fn) => subscribe(zoneHudListeners, fn),
     onMacroNamesChange: (fn) => subscribe(macroNameListeners, fn),
+    onPresetChange: (fn) => subscribe(presetListeners, fn),
 
     dispose,
   });

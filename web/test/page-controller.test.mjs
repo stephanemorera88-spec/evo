@@ -1056,3 +1056,102 @@ test('gesture cleanup handles cancellation, capture loss, blur, view change and 
     dom.restore();
   }
 });
+
+test('factory presets load with 1-step undo, dirty tracking, stepping, and session restore', async () => {
+  const env = createFakeHost();
+  const ctl = makeController(env);
+  await ctl.restore();
+  assert.equal(ctl.factoryPresets.length, 20);
+  assert.equal(ctl.activePresetId, null);
+
+  const events = [];
+  ctl.onPresetChange((s) => events.push({ id: s.id, dirty: s.dirty }));
+
+  const r1 = await ctl.loadPreset('obsidian-sub', { skipAudition: true });
+  assert.equal(r1.kind, 'applied');
+  assert.equal(ctl.activePresetId, 'obsidian-sub');
+  assert.equal(ctl.presetDirty, false);
+  assert.equal(ctl.getPatch().filter1.type, 'ladder');
+  assert.equal(ctl.getPatch().filter1.cutoff, 290);
+
+  ctl.editParam('filter1.cutoff', 1200);
+  assert.equal(ctl.activePresetId, 'obsidian-sub');
+  assert.equal(ctl.presetDirty, true);
+
+  await ctl.undo({ skipAudition: true });
+  assert.equal(ctl.activePresetId, 'obsidian-sub');
+  assert.equal(ctl.presetDirty, false);
+  assert.equal(ctl.getPatch().filter1.cutoff, 290);
+
+  // Restore a fresh controller from saved host session preserves preset identity.
+  const ctl2 = makeController(env);
+  const restored = await ctl2.restore();
+  assert.equal(restored.presetId, 'obsidian-sub');
+  assert.equal(ctl2.activePresetId, 'obsidian-sub');
+
+  // Step forward and wrap backward cleanly.
+  await ctl.stepPreset(1, { skipAudition: true });
+  assert.equal(ctl.activePresetId, ctl.factoryPresets[1].id);
+  await ctl.stepPreset(-1, { skipAudition: true });
+  assert.equal(ctl.activePresetId, 'obsidian-sub');
+  await ctl.stepPreset(-1, { skipAudition: true });
+  assert.equal(ctl.activePresetId, ctl.factoryPresets[19].id);
+
+  await ctl.submitSentence('init patch', { force: true, skipAudition: true });
+  assert.equal(ctl.activePresetId, null);
+  assert.equal(ctl.presetDirty, false);
+  assert.ok(events.length >= 5);
+});
+
+test('Stainless Console preset bar and category browser load presets live', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const dom = installMinimalDom();
+  let ctl = null;
+  try {
+    const env = createFakeHost();
+    ctl = makeController(env);
+    await ctl.restore();
+    const ui = mountAnalogConsole(ctl);
+    ui.setViewMode('console');
+
+    const label = dom.body.querySelector('.ac-preset-label');
+    const trigger = dom.body.querySelector('.ac-preset-trigger');
+    const popover = dom.body.querySelector('.ac-preset-popover');
+    const stepBtns = dom.body.querySelectorAll('.ac-preset-step');
+    assert.equal(label.textContent, 'INIT PATCH');
+    assert.equal(stepBtns.length, 2);
+
+    // Next step button loads first factory preset.
+    stepBtns[1].dispatch('click');
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(ctl.activePresetId, ctl.factoryPresets[0].id);
+    assert.equal(label.textContent, ctl.factoryPresets[0].name);
+
+    // Open popover, filter to Wobble, click Emerald Pulse Wobble.
+    trigger.dispatch('click');
+    assert.equal(popover.classList.contains('open'), true);
+    const catBtns = dom.body.querySelectorAll('.ac-preset-cat');
+    const wobbleBtn = catBtns.find((b) => b.textContent === 'Wobble');
+    assert.ok(wobbleBtn);
+    wobbleBtn.dispatch('click');
+    const items = dom.body.querySelectorAll('.ac-preset-item');
+    assert.equal(items.length, 3);
+    items[0].dispatch('click');
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(ctl.activePresetId, 'emerald-wobble');
+    assert.equal(label.textContent, 'Emerald Pulse Wobble');
+
+    // Editing a param marks the header readout dirty with '*'.
+    ctl.editParam('filter1.cutoff', 800);
+    assert.equal(label.textContent, 'Emerald Pulse Wobble *');
+
+    // Switching to Creature view closes the popover cleanly.
+    ui.setViewMode('creature');
+    assert.equal(popover.classList.contains('open'), false);
+  } finally {
+    if (ctl) ctl.dispose();
+    dom.restore();
+  }
+});
