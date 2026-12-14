@@ -148,7 +148,7 @@
   <div class="pitch">
     <h1>Your synth comes to life.</h1>
     <p class="lead">The creature is the instrument.</p>
-    <p class="sub">EVO is an original open source VST3 synth and standalone app for macOS. It plays out of the box with no ROM files or accounts required. Shape the sound by typing a sentence or dragging the creature, running live in your browser right now. Move your pointer over it, or drag a finger sideways across it.</p>
+    <p class="sub">EVO is an original open source Audio Unit (AU), VST3 synth and standalone app for macOS. It plays out of the box with 20 factory presets and no ROM files or accounts required. Shape the sound by typing a sentence, dragging the creature, or switching to the brushed stainless console, running live in your browser right now. Move your pointer over it, or drag a finger sideways across it.</p>
     <p class="by">Created by <a href="https://stephanemorera.com">Stephane Morera</a>, built openly with Carbon (Gemini 4 Carbon), Astra (GPT 6.3, Codex) and Neon (Gemini 4 Neon). Free and open source.</p>
     <div class="row">
       <a class="btn" href="#download">Download for Mac</a>
@@ -206,12 +206,12 @@
   <section class="two">
     <div>
       <h2>The same patch, as knobs</h2>
-      <p>One button switches to the Analog Console. It shows three oscillators, a sub, noise, two filters, eight macros, four envelopes and ten LFOs, all editing the patch the creature is showing.</p>
+      <p>One button switches to the brushed Stainless Console. It frames the live 3D creature in the center porthole alongside a 20-patch factory preset browser, three oscillators, sub, noise, dual filters, eight macros, four envelopes and ten LFOs, all editing the patch the creature is showing.</p>
       <p class="dim">A DAW or a hardware controller reaches the eight macros and the master level.</p>
     </div>
     <figure>
-      <img class="shot" src="docs/evo-analog-console.jpg" width="1600" height="990" loading="lazy" alt="The Analog Console view in EVO, showing the live mini creature thumbnail at top left, the SYNTH, LEVELS, RACK, ROUTES and SYSTEM tabs, sub and three oscillators, noise, filter, eight macros, envelope, LFO, Analog Stage, keyboard and Whisper bar.">
-      <figcaption>The Analog Console view editing the live patch, with the creature thumbnail top left and the one-click view switch top right.</figcaption>
+      <img class="shot" src="docs/evo-analog-console.jpg" width="1600" height="1000" loading="lazy" alt="The Stainless Console view in EVO, showing the live 3D creature inside the center porthole bezel, the SYNTH, LEVELS, RACK, ROUTES and SYSTEM tabs, top-bar 20-patch factory preset browser, three oscillators, sub, noise, dual filter aperture, eight macros, envelopes, ten LFOs, keyboard and Whisper bar.">
+      <figcaption>The Stainless Console view editing the live patch, with the live 3D Specimen Porthole in the center, the 20-patch Factory Bank in the header, and the one-click view switch top right.</figcaption>
     </figure>
   </section>
 
@@ -232,8 +232,8 @@ python3 -m http.server 8000
     <h2>Where it stands</h2>
     <ul class="facts">
       <li><b>Built today</b>269 of 327 parameters, all 16 rack modules and all 34 modulation sources. The plugin says "not built yet" for the rest.</li>
-      <li><b>Formats</b>VST3 and a standalone app, on macOS. There is no AU build and no Windows build.</li>
-      <li><b>Install</b>Download the universal Mac build below, or build the standalone app and VST3 from source.</li>
+      <li><b>Formats</b>Audio Unit (Logic Pro, GarageBand), VST3 (Ableton, FL Studio, Reaper, Bitwig) and a standalone app, on macOS. There is no Windows build yet.</li>
+      <li><b>Install</b>Download the universal Mac installer below, or build Standalone, VST3 and AU from source.</li>
       <li><b>Next</b>Live performance with a MIDI controller.</li>
       <li><b>Creatures</b>Six ship with it. A creature is one JavaScript module, and the 67 line example is the one to copy.</li>
       <li><b>License</b>AGPL-3.0, built on JUCE.</li>
@@ -243,10 +243,10 @@ python3 -m http.server 8000
   <section class="two" id="download">
     <div>
       <h2>Download for Mac</h2>
-      <p>Grab the universal macOS 13 build from <a href="https://github.com/stephanemorera88-spec/evo/releases">GitHub Releases</a>. Unzip it, drag <code>EVO.app</code> to <code>/Applications</code> to play standalone right away, and copy <code>EVO.vst3</code> to <code>~/Library/Audio/Plug-Ins/VST3/</code> for Ableton, FL Studio, Reaper or Bitwig. Logic Pro users run the standalone app until an Audio Unit build ships.</p>
-      <p class="dim">macOS will warn on first open because this build is not notarized with Apple. Click Done (never Move to Trash), open System Settings, go to Privacy &amp; Security, and click Open Anyway. The same prompt appears once for <code>EVO.vst3</code> the first time your DAW scans it.</p>
+      <p>Grab the universal macOS 13+ installer from <a href="https://github.com/stephanemorera88-spec/evo/releases">GitHub Releases</a>. One click installs <code>EVO.app</code>, <code>EVO.vst3</code> (Ableton, FL Studio, Reaper, Bitwig), <code>EVO.component</code> (Logic Pro, GarageBand), and one shared asset library.</p>
+      <p class="dim">macOS will warn on first open because this installer is not notarized with Apple yet. Right-click <code>EVO-0.1.0-macOS-installer.pkg</code> and choose Open (or open System Settings, go to Privacy &amp; Security, and click Open Anyway).</p>
       <div class="row">
-        <a class="btn" href="https://github.com/stephanemorera88-spec/evo/releases/download/v0.0.1/EVO-0.0.1-macOS-universal.zip">Download universal zip</a>
+        <a class="btn" href="https://github.com/stephanemorera88-spec/evo/releases/download/v0.1.0/EVO-0.1.0-macOS-installer.pkg">Download Mac installer (.pkg)</a>
       </div>
     </div>
     <div>
@@ -256,7 +256,7 @@ python3 -m http.server 8000
 cd evo
 git clone --depth 1 --branch 9.0.5 https://github.com/juce-framework/JUCE.git vendor/JUCE
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build --target EVO_Standalone EVO_VST3 -j 8</code></pre>
+cmake --build build --target EVO_Standalone EVO_VST3 EVO_AU -j 8</code></pre>
       <p class="dim">The full notes, the trait tables and the creature contract are in the <a href="https://github.com/stephanemorera88-spec/evo#readme">README</a>.</p>
     </div>
   </section>

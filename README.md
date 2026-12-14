@@ -4,15 +4,15 @@
 
 Created by [Stephane Morera](https://stephanemorera.com), built openly with Claude Code, Gemini and Codex. Carbon (Gemini 4 Carbon) designed the creature and diagnosed what held it back, Astra (GPT 6.3, Codex) built the wobble lock, low drive morphing and the stage fixes, and Neon (Gemini 4 Neon) verified and ported the release. Free and open source.
 
-EVO is a synthesizer plugin for macOS, built as a VST3 and a standalone app, whose interface is an animated creature. You shape the sound by typing plain sentences such as "brighter" or "put the wobble rate on macro 3", and the creature moves with what the plugin measures in the audio.
+EVO is a synthesizer plugin for macOS, built as an Audio Unit (AU), a VST3 and a standalone app, whose interface is an animated creature. You shape the sound by typing plain sentences such as "brighter" or "put the wobble rate on macro 3", clicking through 20 factory presets, or switching to the brushed stainless console, and the creature moves with what the plugin measures in the audio.
 
 [![The alive-3d creature in EVO, an iridescent glass organism with a pink crystal crown, a luminous vortex eye and orbiting droplets on black](docs/evo-card-2026-12-15.jpg)](https://stephanemorera88-spec.github.io/evo/)
 
 The picture links to the [EVO site](https://stephanemorera88-spec.github.io/evo/), where the creature runs live in your browser and recorded clips play with sound.
 
-The Analog Console button switches to a knob view of the same patch.
+The Analog Console button switches to a brushed stainless console view of the same patch, with the live 3D creature framed in the center porthole and a 20-patch factory preset browser in the top bar.
 
-![The Analog Console view, with three oscillators, a filter, the eight macros, an envelope and an LFO](docs/evo-analog-console.jpg)
+![The Stainless Console view, with the live 3D creature in the center porthole, top-bar preset browser, three oscillators, dual filters, eight macros, envelopes and ten LFOs](docs/evo-analog-console.jpg)
 
 ## Drag the creature
 
@@ -79,11 +79,11 @@ Open http://localhost:8000/creatures/lab.html, pick a creature and a track, and 
 
 ## Download or build
 
-### Download the universal Mac build
+### Download the universal Mac installer
 
-Download [EVO-0.0.1-macOS-universal.zip](https://github.com/stephanemorera88-spec/evo/releases/download/v0.0.1/EVO-0.0.1-macOS-universal.zip) (or browse [GitHub Releases](https://github.com/stephanemorera88-spec/evo/releases)) for macOS 13 or later on Apple silicon and Intel Macs. Unzip it, drag `EVO.app` to `/Applications` to play standalone right away, and copy `EVO.vst3` to `~/Library/Audio/Plug-Ins/VST3/` for Ableton, FL Studio, Reaper or Bitwig. Logic Pro users run the standalone app until an Audio Unit build ships.
+Download [EVO-0.1.0-macOS-installer.pkg](https://github.com/stephanemorera88-spec/evo/releases/download/v0.1.0/EVO-0.1.0-macOS-installer.pkg) (or browse [GitHub Releases](https://github.com/stephanemorera88-spec/evo/releases)) for macOS 13 or later on Apple silicon and Intel Macs. The single installer places `EVO.app` in `/Applications`, `EVO.vst3` in `/Library/Audio/Plug-Ins/VST3/` (Ableton, FL Studio, Reaper, Bitwig), `EVO.component` in `/Library/Audio/Plug-Ins/Components/` (Logic Pro, GarageBand), and one shared versioned asset tree in `/Library/Application Support/EVO/assets/0.1.0/`.
 
-macOS will warn on first open because this build is not notarized with Apple. Click Done (never Move to Trash), open System Settings, go to Privacy & Security, and click Open Anyway. The same prompt appears once for `EVO.vst3` the first time your DAW scans it.
+macOS will warn on first open because this installer is not notarized with Apple yet. Right-click `EVO-0.1.0-macOS-installer.pkg` and choose Open (or click Done, open System Settings, go to Privacy & Security, and click Open Anyway).
 
 ### Build from source
 
@@ -92,10 +92,10 @@ EVO builds on macOS with CMake, Ninja and clang. JUCE is not in this repository,
 ```
 git clone --depth 1 --branch 9.0.5 https://github.com/juce-framework/JUCE.git vendor/JUCE
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build --target EVO_Standalone EVO_VST3 -j 8
+cmake --build build --target EVO_Standalone EVO_VST3 EVO_AU -j 8
 ```
 
-The standalone app lands in `build/EVO_artefacts/Release/Standalone/`. The VST3 is copied to `~/Library/Audio/Plug-Ins/VST3/EVO.vst3`.
+The standalone app lands in `build/EVO_artefacts/Release/Standalone/`. The VST3 and Audio Unit are copied to `~/Library/Audio/Plug-Ins/VST3/EVO.vst3` and `~/Library/Audio/Plug-Ins/Components/EVO.component`.
 
 ## The design idea
 
