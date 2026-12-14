@@ -548,6 +548,7 @@ public:
     {
         meter.prepare (sampleRate);
         frames.publish (Features {});
+        panicMuted = false;
         sr = (float) sampleRate; maxBlockSize = maxBlock;
         if (bank.tables[0].frames == 0) bank.build();
         const int maxDelay = (int) (sr * 2.2f);
@@ -662,6 +663,15 @@ public:
         }
     }
 
+    // Audio thread only. Release tails alone should not suppress a preview.
+    bool previewBusy() const noexcept
+    {
+        if (arpHeldCount > 0 || sustainDown) return true;
+        for (const auto& v : voices)
+            if (v.active && ! v.released) return true;
+        return false;
+    }
+
     void noteOn (int note, float vel)
     {
         if (base[idx (P::arp_on)] > 0.5f)
@@ -669,15 +679,12 @@ public:
             arpNoteOn (note, vel);
             return;
         }
-        triggerVoiceNoteOn (note, mapKeyboardNote (note), vel);
+        triggerVoiceNoteOn (note, mapKeyboardNote (note), vel, Origin::direct);
     }
     void noteOff (int note)
     {
-        if (base[idx (P::arp_on)] > 0.5f)
-        {
-            if (arpNoteOff (note)) return;
-        }
-        triggerVoiceNoteOff (note);
+        if (base[idx (P::arp_on)] > 0.5f) arpNoteOff (note);
+        triggerVoiceNoteOff (note, Origin::direct);
     }
     void allNotesOff()
     {
@@ -693,6 +700,15 @@ public:
         rng.s = 0x9E3779B9u;
         arpRng.s = 0xA5A5A5A5u;
         resetArpState();
+    }
+
+    void allSoundOff()
+    {
+        allNotesOff();
+        if (panicMuted) return;
+        panicMuted = true;
+        for (auto& state : fxState)
+            if (state.type >= 0) state.resetStates();
     }
 
     // Hosts may hand over more samples than prepare() announced; process in chunks rather than truncate.
@@ -730,7 +746,8 @@ private:
         return quantizeNoteToScale (transposed, keyRoot, scaleIdx);
     }
 
-    void triggerVoiceNoteOn (int rawNote, int note, float vel)
+    enum class Origin { direct, arp };
+    void triggerVoiceNoteOn (int rawNote, int note, float vel, Origin origin)
     {
         const int mode = (int) base[idx (P::voice_mode)];
         const bool isMono = mode == E::voice_mode::mono || mode == E::voice_mode::legato;
@@ -762,7 +779,9 @@ private:
         const bool skipRetrig = isLegato && anyHeld && v->active;
         if (! v->active) for (auto& e : v->env) e.level = 0.f; // a free voice starts from silence; a stolen one keeps its level to avoid a click
         v->active = true; v->rawNote = rawNote; v->note = note; v->vel = vel; v->released = false; v->sustained = false; v->age = 0;
+        v->origin = origin;
         v->targetNote = (float) note;
+        panicMuted = false;
         if (glide)
         {
             const float startN = skipRetrig ? v->currentNote : lastNote;
@@ -832,11 +851,11 @@ private:
         lastNote = (float) note; hasLastNote = true;
     }
 
-    void triggerVoiceNoteOff (int note)
+    void triggerVoiceNoteOff (int note, Origin origin)
     {
         for (auto& v : voices)
         {
-            if (v.active && (v.rawNote == note || v.note == note) && ! v.released)
+            if (v.active && ! v.released && v.origin == origin && v.rawNote == note)
             {
                 if (sustainDown) { v.sustained = true; }
                 else { v.released = true; for (auto& e : v.env) e.release(); }
@@ -874,15 +893,13 @@ private:
             if (wasEmpty) { arpStepIndex = 0; arpRepeatCount = 0; arpTotalSteps = 0; arpPhaseSamples = 0.f; }
         }
     }
-    bool arpNoteOff (int rawNote) noexcept
+    void arpNoteOff (int rawNote) noexcept
     {
-        bool found = false;
         const bool latch = base[idx (P::arp_latch)] > 0.5f;
         for (int i = 0; i < arpHeldCount; ++i)
         {
             if (arpHeld[i].note == rawNote)
             {
-                found = true;
                 if (latch) { arpHeld[i].physicallyHeld = false; }
                 else
                 {
@@ -894,10 +911,9 @@ private:
         }
         if (arpHeldCount == 0 && arpStepActive && arpPlayingNote >= 0)
         {
-            triggerVoiceNoteOff (arpPlayingNote);
+            triggerVoiceNoteOff (arpPlayingNote, Origin::arp);
             arpPlayingNote = -1; arpStepActive = false;
         }
-        return found;
     }
     void stepArp (int m)
     {
@@ -906,7 +922,7 @@ private:
         {
             if (arpWasOn || arpHeldCount > 0)
             {
-                if (arpStepActive && arpPlayingNote >= 0) triggerVoiceNoteOff (arpPlayingNote);
+                if (arpStepActive && arpPlayingNote >= 0) triggerVoiceNoteOff (arpPlayingNote, Origin::arp);
                 resetArpState();
             }
             return;
@@ -924,7 +940,7 @@ private:
             arpGateSamples -= (float) m;
             if (arpGateSamples <= 0.f && arpPlayingNote >= 0)
             {
-                triggerVoiceNoteOff (arpPlayingNote);
+                triggerVoiceNoteOff (arpPlayingNote, Origin::arp);
                 arpPlayingNote = -1; arpStepActive = false;
             }
         }
@@ -932,7 +948,7 @@ private:
         arpPhaseSamples -= (float) m;
         if (arpPhaseSamples <= 0.f)
         {
-            if (arpStepActive && arpPlayingNote >= 0) { triggerVoiceNoteOff (arpPlayingNote); arpPlayingNote = -1; arpStepActive = false; }
+            if (arpStepActive && arpPlayingNote >= 0) { triggerVoiceNoteOff (arpPlayingNote, Origin::arp); arpPlayingNote = -1; arpStepActive = false; }
 
             const int shape = std::clamp ((int) std::round (base[idx (P::arp_shape)]), 0, 6);
             const int range = std::clamp ((int) std::round (base[idx (P::arp_range)]), 1, 4);
@@ -1006,7 +1022,7 @@ private:
                 if (chance >= 0.999f || roll <= chance)
                 {
                     const int quantized = mapKeyboardNote (shifted);
-                    triggerVoiceNoteOn (shifted, quantized, stepVel);
+                    triggerVoiceNoteOn (shifted, quantized, stepVel, Origin::arp);
                     arpPlayingNote = shifted;
                     arpStepActive = true;
                     arpGateSamples = std::max (16.f, stepLen * gate);
@@ -1054,7 +1070,7 @@ private:
         int activeCount = 0; for (auto& v : voices) if (v.active) ++activeCount;
 
         for (auto& fx : fxState) fx.processed = false;
-        processRack (rack, n);
+        if (! panicMuted) processRack (rack, n);
         const float gMain   = eff[idx (P::mix_main_level)];
         const float gBus1   = eff[idx (P::mix_bus1_level)];
         const float gBus2   = eff[idx (P::mix_bus2_level)];
@@ -1066,8 +1082,15 @@ private:
             mixL[k] = busL[0][k] * gMain + busL[1][k] * gBus1 + busL[2][k] * gBus2 + directBusL[k] * gDirect;
             mixR[k] = busR[0][k] * gMain + busR[1][k] * gBus1 + busR[2][k] * gBus2 + directBusR[k] * gDirect;
             const float left = mixL[k] * master, right = mixR[k] * master;
-            outL[i] = std::isfinite (left) ? left : 0.f;
-            outR[i] = std::isfinite (right) ? right : 0.f;
+            const float l = std::isfinite (left) ? left : 0.f;
+            const float r = std::isfinite (right) ? right : 0.f;
+            if (outL == outR)
+                outL[i] = 0.5f * l + 0.5f * r;
+            else
+            {
+                outL[i] = l;
+                outR[i] = r;
+            }
         }
         measure (outL, outR, n, activeCount);
     }
@@ -1146,6 +1169,7 @@ private:
     struct Voice
     {
         bool active = false, released = false, sustained = false; int note = 60, rawNote = 60; float vel = 0.8f; int age = 0;
+        Origin origin = Origin::direct;
         int voiceSlot = 0;
         float voiceRand = 0.f;
         float currentNote = 60.f, targetNote = 60.f, portaStartNote = 60.f, portaProgress = 1.f;
@@ -1224,6 +1248,7 @@ private:
     ChaosAttractor lfoChaos[kNumLfos];
     AnalogWarmthStage analogWarmth[4]; // 0 main, 1 bus1, 2 bus2, 3 direct
     float pitchBendVal = 0.f, modWheelVal = 0.f, aftertouchVal = 0.f, lastNote = 60.f;
+    bool panicMuted = false;
     bool sustainDown = false, hasLastNote = false;
     uint32_t noteTriggerCounter = 0;
     ArpNote arpHeld[kMaxArpHeld];
@@ -1237,6 +1262,7 @@ private:
     void consumeEdits() noexcept
     {
         if (! pendingEdits.changed() && activeEdits != nullptr) return;
+        const bool wasLatched = base[idx (P::arp_latch)] > 0.5f;
         activeEdits = &pendingEdits.read();
         for (int i = 0; i < kNumParams; ++i)
         {
@@ -1250,6 +1276,18 @@ private:
                 rampStep[i] = (target[i] - base[i]) / (float) rampLeft[i];
             }
             else setParamImmediate (i, target[i]);
+        }
+        if (wasLatched && base[idx (P::arp_latch)] <= 0.5f)
+        {
+            int kept = 0;
+            for (int i = 0; i < arpHeldCount; ++i)
+                if (arpHeld[i].physicallyHeld) arpHeld[kept++] = arpHeld[i];
+            arpHeldCount = kept;
+            if (kept == 0)
+            {
+                if (arpStepActive && arpPlayingNote >= 0) triggerVoiceNoteOff (arpPlayingNote, Origin::arp);
+                resetArpState();
+            }
         }
     }
     void stepRamps (int m)

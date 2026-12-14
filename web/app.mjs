@@ -45,6 +45,7 @@ async function createJuceHostAdapter() {
     getSession: async () => fromBase64(await getSessionNative()),
     getHostParams: () => getHostParamsNative(),
     noteOn: (note, velocity) => noteOnNative(note, velocity, revision),
+    previewOn: registered.has('noteOn') ? (note, velocity) => noteOnNative(note, velocity, revision, true) : null,
     noteOff: (note) => noteOffNative(note, 0, revision),
     log,
     subscribeFeatures(handler) {
@@ -414,10 +415,9 @@ async function boot() {
     pulseToggleBtn.setAttribute('aria-pressed', String(active));
   }
 
-  pulseToggleBtn.addEventListener('click', () => {
-    controller.toggleHoldLatch();
-    syncHoldButton();
-  });
+  controller.onHoldChange(syncHoldButton);
+  syncHoldButton();
+  pulseToggleBtn.addEventListener('click', () => controller.toggleHoldLatch());
 
   pianoToggleBtn.addEventListener('click', () => {
     const active = controller.togglePianoMode();
@@ -470,7 +470,6 @@ async function boot() {
     controller.cancelSculpt();
     heldKeys.clear();
     controller.releaseAllVoices();
-    syncHoldButton();
   });
   startRenderLoop((nowMs) => {
     const sig = controller.stepFrame(nowMs);

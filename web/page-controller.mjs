@@ -424,6 +424,7 @@ export function createPageController(schema, opts = {}) {
 
   let isAwake = false;
   let holdLatchEnabled = false;
+  const holdListeners = new Set();
   let qwertyPianoMode = false;
   let octaveShift = -1;
   let auditionTimerId = null;
@@ -442,10 +443,20 @@ export function createPageController(schema, opts = {}) {
 
   function triggerVoice(noteId, midiNote, velocity = 0.85) {
     releaseVoice(noteId);
+    const automatic = noteId === 'audition_one_shot';
+    // The explicit key takes over the timer's release as well as its attack.
+    if (!automatic && host.previewOn && activeVoices.get('audition_one_shot') === midiNote) {
+      activeVoices.delete('audition_one_shot');
+      clearTimer(auditionTimerId);
+      auditionTimerId = null;
+    }
     const sounding = [...activeVoices.values()].includes(midiNote);
     activeVoices.set(noteId, midiNote);
     if (sounding) return;
-    try { host.noteOn?.(midiNote, velocity); } catch {}
+    try {
+      if (automatic && host.previewOn) host.previewOn(midiNote, velocity);
+      else host.noteOn?.(midiNote, velocity);
+    } catch {}
   }
 
   function releaseVoice(noteId) {
@@ -459,6 +470,7 @@ export function createPageController(schema, opts = {}) {
   function releaseAllVoices() {
     holdLatchEnabled = false;
     for (const key of [...activeVoices.keys()]) releaseVoice(key);
+    emit(holdListeners, 'hold listener', false);
   }
 
   function updateSingleNoteLatch() {
@@ -468,13 +480,10 @@ export function createPageController(schema, opts = {}) {
   }
 
   function triggerAuditionPreview() {
-    if (holdLatchEnabled) {
-      triggerVoice('latch_c2', 36, 0.88);
-      return;
-    }
+    if (holdLatchEnabled) return;
     if (activeVoices.size === 0) {
-      // Skip audition when an external voice (MIDI controller or DAW) is already sounding.
-      if ((Number.isFinite(feat.voices) ? feat.voices : 0) > 0) return;
+      // Older hosts lack audio-side arbitration, so fall back to the last meter frame.
+      if (!host.previewOn && (Number.isFinite(feat.voices) ? feat.voices : 0) > 0) return;
       if (auditionTimerId != null) {
         clearTimer(auditionTimerId);
         auditionTimerId = null;
@@ -1021,6 +1030,7 @@ export function createPageController(schema, opts = {}) {
     awaken(true);
     holdLatchEnabled = !holdLatchEnabled;
     updateSingleNoteLatch();
+    emit(holdListeners, 'hold listener', holdLatchEnabled);
     emitEcho(
       holdLatchEnabled
         ? 'Sustaining pure C2 reference note for hands-free sound design'
@@ -1127,6 +1137,7 @@ export function createPageController(schema, opts = {}) {
     onPatchChange: (fn) => subscribe(patchListeners, fn),
     onFeatures: (fn) => subscribe(featureListeners, fn),
     onEcho: (fn) => subscribe(echoListeners, fn),
+    onHoldChange: (fn) => subscribe(holdListeners, fn),
     onAwake: (fn) => subscribe(awakeListeners, fn),
     onFlawsChange: (fn) => subscribe(flawListeners, fn),
     onZoneHud: (fn) => subscribe(zoneHudListeners, fn),

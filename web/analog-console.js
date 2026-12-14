@@ -115,7 +115,6 @@ export function mountAnalogConsole(controller, opts = {}) {
   let activeFxBus = 'main';
   let selectedFxSlot = -1;
   let pianoOctave = 2; // C2 = 36
-  let consoleHoldC2 = false;
   let activeDragKey = null;
 
   function isConsoleActive() {
@@ -1796,13 +1795,13 @@ export function mountAnalogConsole(controller, opts = {}) {
 
   const holdBtn = el('button', 'ac-btn', 'Hold C2');
   holdBtn.type = 'button';
-  holdBtn.addEventListener('click', () => {
-    controller.awaken(true);
-    consoleHoldC2 = !consoleHoldC2;
-    holdBtn.classList.toggle('active', consoleHoldC2);
-    if (consoleHoldC2) controller.triggerVoice('console_hold_c2', 36, 0.85);
-    else controller.releaseVoice('console_hold_c2');
-  });
+  function syncConsoleHold(active) {
+    holdBtn.classList.toggle('active', active);
+    holdBtn.setAttribute('aria-pressed', String(active));
+  }
+  syncConsoleHold(controller.holdLatchEnabled);
+  controller.onHoldChange(syncConsoleHold);
+  holdBtn.addEventListener('click', () => controller.toggleHoldLatch());
 
   const undoBtn = el('button', 'ac-btn', 'Undo');
   undoBtn.type = 'button';

@@ -76,10 +76,11 @@ bool EvoProcessor::isBusesLayoutSupported (const BusesLayout& layout) const
 void EvoProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     owners.fill (0);
+    previewPitch = -1;
     core.prepare (sampleRate, std::max (64, samplesPerBlock));
 }
 
-bool EvoProcessor::queueNote (int note, float velocity) noexcept
+bool EvoProcessor::queueNote (int note, float velocity, bool automatic) noexcept
 {
     if (note < 0 || note > 127 || ! std::isfinite (velocity)) return false;
     auto& held = auditionHeld[(size_t) note];
@@ -90,7 +91,7 @@ bool EvoProcessor::queueNote (int note, float velocity) noexcept
     if (on && noteQueue.getFreeSpace() < reservedReleases + (held ? 1 : 2)) return false;
     const auto slot = noteQueue.write (1);
     if (! slot.blockSize1) return false;
-    notes[(size_t) slot.startIndex1] = { note, std::clamp (velocity, 0.f, 1.f) };
+    notes[(size_t) slot.startIndex1] = { note, std::clamp (velocity, 0.f, 1.f), automatic };
     if (on != held) reservedReleases += on ? 1 : -1;
     held = on;
     return true;
@@ -135,8 +136,22 @@ void EvoProcessor::dispatchNote (Source source, int pitch, float velocity) noexc
 
 void EvoProcessor::dispatchMidiMessage (const juce::MidiMessage& m) noexcept
 {
-    if (m.isNoteOnOrOff()) dispatchNote (midiInput, m.getNoteNumber(), m.isNoteOn() ? m.getFloatVelocity() : 0.f);
-    else if (m.isAllNotesOff() || m.isAllSoundOff())
+    if (m.isNoteOnOrOff())
+    {
+        if (m.isNoteOn() && previewPitch >= 0)
+        {
+            dispatchNote (page, previewPitch, 0.f);
+            previewPitch = -1;
+        }
+        dispatchNote (midiInput, m.getNoteNumber(), m.isNoteOn() ? m.getFloatVelocity() : 0.f);
+    }
+    else if (m.isAllSoundOff())
+    {
+        previewPitch = -1;
+        owners.fill (0);
+        core.allSoundOff();
+    }
+    else if (m.isAllNotesOff())
     {
         if (std::none_of (owners.begin(), owners.end(), [] (auto mask) { return mask & page; }))
         {
@@ -165,8 +180,28 @@ void EvoProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuf
     syncHostParamsToCore();
     {
         const auto queued = noteQueue.read (noteQueue.getNumReady());
-        queued.forEach ([this] (int i) {
+        bool checkedMidi = false, incomingAttack = false;
+        queued.forEach ([&] (int i) {
             const auto& event = notes[(size_t) i];
+            if (event.automatic && event.velocity > 0.f)
+            {
+                if (core.previewBusy() || std::any_of (owners.begin(), owners.end(),
+                        [] (auto mask) { return mask != 0; })) return;
+                // Scan at most once, and only for an otherwise playable preview.
+                if (! checkedMidi)
+                {
+                    checkedMidi = true;
+                    for (const auto meta : midi)
+                        if (meta.numBytes == 3 && meta.getMessage().isNoteOn()) { incomingAttack = true; break; }
+                }
+                if (incomingAttack) return;
+                previewPitch = event.note;
+            }
+            else if (previewPitch == event.note)
+            {
+                previewPitch = -1;
+                if (event.velocity > 0.f) return; // explicit key now owns the sounding preview
+            }
             dispatchNote (page, event.note, event.velocity);
         });
     }

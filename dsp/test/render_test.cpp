@@ -878,6 +878,157 @@ int main()
             // Init env1.release is 300 ms (~864 ms to Env::Idle); 1.2 s clears the tail cleanly.
             constexpr float releaseSec = 1.2f;
 
+            for (float pan : { -1.f, 0.f, 1.f })
+            {
+                auto render = [&] (float* l, float* r) {
+                    auto c = std::make_unique<Core>();
+                    c->prepare (sr, block);
+                    set (*c, "oscB.on", 0.f);
+                    set (*c, "sub.on", 0.f);
+                    set (*c, "oscA.rand", 0.f);
+                    set (*c, "oscA.pan", pan);
+                    c->applyPending();
+                    c->noteOn (48, 0.8f);
+                    c->process (l, r, 4097);
+                };
+                std::vector<float> l (4097), r (4097), mono (4097);
+                render (l.data(), r.data());
+                render (mono.data(), mono.data());
+                bool ok = true;
+                float peak = 0.f, side = 0.f;
+                for (size_t i = 0; i < mono.size(); ++i)
+                {
+                    ok &= std::isfinite (mono[i])
+                       && std::abs (mono[i] - (0.5f * l[i] + 0.5f * r[i])) < 1.e-6f;
+                    peak = std::max (peak, std::abs (mono[i]));
+                    side = std::max (side, std::abs (l[i] - r[i]));
+                }
+                ok &= peak > 0.001f && (pan == 0.f || side > 0.001f);
+                std::printf ("mono fold pan %.1f %s\n", pan, ok ? "PASS" : "FAIL");
+                ok ? ++pass : ++fail;
+            }
+
+            {
+                auto c = std::make_unique<Core>();
+                c->prepare (sr, block);
+                RackSpec rack;
+                rack.slotCount = 2;
+                rack.slots[0] = defaultSlot ((int) FX::Type::delay);
+                rack.slots[0].p[FX::delay::mix] = 0.65f;
+                rack.slots[1] = defaultSlot ((int) FX::Type::reverb);
+                rack.slots[1].p[FX::reverb::mix] = 0.65f;
+                c->publishRack (rack);
+                c->applyPending();
+                c->noteOn (48, 0.8f);
+                stepSec (*c, 0.5f);
+                bool ok = c->getFeatures().rms > 0.001f && c->previewBusy();
+                c->setSustainPedal (true);
+                c->noteOff (48);
+                ok &= c->previewBusy();
+                c->allSoundOff();
+                c->allSoundOff();
+                std::vector<float> l (4097), r (4097);
+                c->process (l.data(), r.data(), (int) l.size());
+                ok &= ! c->previewBusy() && c->getFeatures().voices == 0;
+                for (size_t i = 0; i < l.size(); ++i) ok &= l[i] == 0.f && r[i] == 0.f;
+                // Unmute with silent sources. No previous rack history may return.
+                for (auto id : { "oscA.on", "oscB.on", "sub.on" }) set (*c, id, 0.f);
+                c->applyPending();
+                c->noteOn (55, 0.8f);
+                c->process (l.data(), r.data(), (int) l.size());
+                for (size_t i = 0; i < l.size(); ++i) ok &= l[i] == 0.f && r[i] == 0.f;
+                c->noteOff (55);
+                ok &= ! c->previewBusy();
+                set (*c, "oscA.on", 1.f);
+                c->applyPending();
+                c->noteOn (48, 0.8f);
+                stepSec (*c, 0.2f);
+                ok &= c->getFeatures().rms > 0.001f;
+                std::printf ("All Sound Off clears pedal, delay and reverb %s\n", ok ? "PASS" : "FAIL");
+                ok ? ++pass : ++fail;
+            }
+
+            for (bool keepKey : { false, true })
+            {
+                auto c = std::make_unique<Core>();
+                c->prepare (sr, block);
+                set (*c, "arp.on", 1.f);
+                set (*c, "arp.latch", 1.f);
+                set (*c, "arp.division", (float) E::arp_division::_1_16);
+                c->applyPending();
+                c->noteOn (48, 0.8f);
+                if (keepKey) c->noteOn (55, 0.8f);
+                stepSec (*c, 0.3f);
+                c->noteOff (48);
+                stepSec (*c, releaseSec);
+                bool ok = c->getFeatures().voices > 0;
+                set (*c, "arp.latch", 0.f);
+                stepSec (*c, releaseSec);
+                ok &= (c->getFeatures().voices > 0) == keepKey;
+                if (keepKey) c->noteOff (55);
+                stepSec (*c, releaseSec);
+                ok &= c->getFeatures().voices == 0;
+                std::printf ("unlatch with %d held %s\n", (int) keepKey, ok ? "PASS" : "FAIL");
+                ok ? ++pass : ++fail;
+            }
+
+            {
+                auto c = std::make_unique<Core>();
+                c->prepare (sr, block);
+                c->applyPending();
+                c->noteOn (48, 0.8f);
+                stepSec (*c, 0.2f);
+                bool ok = c->getFeatures().voices == 1;
+                set (*c, "arp.on", 1.f);
+                c->applyPending();
+                c->noteOn (48, 0.8f);
+                c->noteOff (48); // no render between retrigger and release
+                stepSec (*c, releaseSec);
+                ok &= c->getFeatures().voices == 0;
+                std::printf ("pre-arp same-pitch retrigger %s\n", ok ? "PASS" : "FAIL");
+                ok ? ++pass : ++fail;
+            }
+            {
+                auto c = std::make_unique<Core>();
+                c->prepare (sr, block);
+                set (*c, "kb.transpose", 12.f);
+                c->applyPending();
+                c->noteOn (24, 0.8f); // sounds at 36
+                c->noteOn (36, 0.8f); // sounds at 48
+                stepSec (*c, 0.2f);
+                bool ok = c->getFeatures().voices == 2;
+                c->noteOff (36);
+                stepSec (*c, releaseSec);
+                ok &= c->getFeatures().voices == 1;
+                c->noteOff (24);
+                stepSec (*c, releaseSec);
+                ok &= c->getFeatures().voices == 0;
+                std::printf ("raw pitch ownership %s\n", ok ? "PASS" : "FAIL");
+                ok ? ++pass : ++fail;
+            }
+
+            {
+                auto c = std::make_unique<Core>();
+                c->prepare (sr, block);
+                c->applyPending();
+                c->noteOn (60, 0.8f);
+                set (*c, "arp.on", 1.f);
+                set (*c, "arp.range", 2.f);
+                set (*c, "arp.division", (float) E::arp_division::_1_16);
+                c->applyPending();
+                c->noteOn (48, 0.8f);
+                stepSec (*c, 0.6f); // generated upper octave gates must spare direct 60
+                c->noteOff (48);
+                stepSec (*c, releaseSec);
+                bool ok = c->getFeatures().voices == 1 && c->previewBusy();
+                c->noteOff (60);
+                ok &= ! c->previewBusy();
+                stepSec (*c, releaseSec);
+                ok &= c->getFeatures().voices == 0;
+                std::printf ("arp octave spares direct voice %s\n", ok ? "PASS" : "FAIL");
+                ok ? ++pass : ++fail;
+            }
+
             // (a) Hold 48 with arp off -> set arp.on -> release 48 -> voices returns to 0
             {
                 Core c; c.prepare (sr, block);
