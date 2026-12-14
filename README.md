@@ -81,7 +81,7 @@ Open http://localhost:8000/creatures/lab.html, pick a creature and a track, and 
 
 ### Download the universal Mac build
 
-Get the universal macOS 13 build (`EVO.app` and `EVO.vst3` for Apple silicon and Intel Macs) from [GitHub Releases](https://github.com/stephanemorera88-spec/evo/releases). Copy `EVO.vst3` to `~/Library/Audio/Plug-Ins/VST3/` if you want to load it in a DAW.
+Download [EVO-0.0.1-macOS-universal.zip](https://github.com/stephanemorera88-spec/evo/releases/download/v0.0.1/EVO-0.0.1-macOS-universal.zip) (or browse [GitHub Releases](https://github.com/stephanemorera88-spec/evo/releases)) for macOS 13 or later on Apple silicon and Intel Macs. Unzip it, drag `EVO.app` to `/Applications` to play standalone right away, and copy `EVO.vst3` to `~/Library/Audio/Plug-Ins/VST3/` for Ableton, FL Studio, Reaper or Bitwig. Logic Pro users run the standalone app until an Audio Unit build ships.
 
 macOS will warn on first open because this build is not notarized with Apple. Click Done (never Move to Trash), open System Settings, go to Privacy & Security, and click Open Anyway. The same prompt appears once for `EVO.vst3` the first time your DAW scans it.
 
