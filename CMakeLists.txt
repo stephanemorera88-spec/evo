@@ -6,20 +6,22 @@ project(EVO VERSION 0.0.1)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+option(JUCE_COPY_PLUGIN_AFTER_BUILD "Copy plug-ins to the local plug-in folders after building" ON)
 add_subdirectory(vendor/JUCE)
 
 juce_add_plugin(EVO
     COMPANY_NAME "EVOIX"
+    BUNDLE_ID "com.EVOIX.EVO"
     PLUGIN_MANUFACTURER_CODE Evox
     PLUGIN_CODE Evo1
-    FORMATS VST3 Standalone
+    FORMATS VST3 AU Standalone
     PRODUCT_NAME "EVO"
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT FALSE
     NEEDS_WEB_BROWSER TRUE
     NEEDS_CURL FALSE
-    COPY_PLUGIN_AFTER_BUILD TRUE
+    COPY_PLUGIN_AFTER_BUILD ${JUCE_COPY_PLUGIN_AFTER_BUILD}
     # Lets Finder refuse older macOS with a clear message.
     PLIST_TO_MERGE "<plist><dict><key>LSMinimumSystemVersion</key><string>13.0</string></dict></plist>")
 
