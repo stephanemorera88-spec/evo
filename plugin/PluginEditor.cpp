@@ -116,10 +116,11 @@ void EvoEditor::getHostParams (const juce::Array<juce::var>&, juce::WebBrowserCo
 
 void EvoEditor::noteEvent (const juce::Array<juce::var>& args, juce::WebBrowserComponent::NativeFunctionCompletion complete, bool on)
 {
-    if (args.size() != 3 || (double) args[2] != proc.stateRevision()) { complete (false); return; }
+    if ((args.size() != 3 && args.size() != 4) || (double) args[2] != proc.stateRevision()) { complete (false); return; }
     const int note = args.size() > 0 ? (int) args[0] : 60;
     const float vel = args.size() > 1 ? (float) (double) args[1] : 0.8f;
-    complete (proc.queueNote (note, on ? vel : 0.f));
+    const bool automatic = on && args.size() == 4 && (bool) args[3];
+    complete (proc.queueNote (note, on ? vel : 0.f, automatic));
 }
 
 std::optional<juce::WebBrowserComponent::Resource> EvoEditor::getResource (const juce::String& url)

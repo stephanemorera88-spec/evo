@@ -924,3 +924,50 @@ test('typed sentence auditions normally when engine voices are zero', async () =
   env.flushDueTimers();
   assert.equal(env.calls.notesOff.length, 1);
 });
+
+test('one C2 latch across both views, edits and blur', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const dom = installMinimalDom();
+  try {
+    const env = createFakeHost();
+    const ctl = makeController(env);
+    await ctl.restore();
+    const ui = mountAnalogConsole(ctl);
+    ui.setViewMode('console');
+    const hold = dom.walkAll(dom.body, n => n.textContent === 'Hold C2')[0];
+    hold.dispatch('click');
+    assert.equal(ctl.holdLatchEnabled, true);
+    ui.setViewMode('creature');
+    ctl.receiveFeatures({ voices: 1, rms: 0.1 });
+    await ctl.submitSentence('attack to 60 ms');
+    assert.equal(env.calls.notesOn.length, 1);
+    assert.deepEqual(env.calls.notesOff, []);
+    ctl.releaseAllVoices();
+    ui.setViewMode('console');
+    assert.equal(hold.getAttribute('aria-pressed'), 'false');
+    assert.deepEqual(env.calls.notesOff, [{ note: 36 }]);
+    ctl.toggleHoldLatch();
+    assert.equal(hold.getAttribute('aria-pressed'), 'true');
+    hold.dispatch('click');
+    assert.equal(ctl.holdLatchEnabled, false);
+  } finally {
+    dom.restore();
+  }
+});
+
+test('native preview gets a separate attack and explicit C2 can take over', async () => {
+  const env = createFakeHost();
+  const previews = [];
+  env.host.previewOn = n => previews.push(n);
+  const ctl = makeController(env);
+  ctl.receiveFeatures({ voices: 1, rms: 0.0001 });
+  await ctl.submitSentence('attack to 60 ms');
+  assert.deepEqual(previews, [36]);
+  ctl.toggleHoldLatch();
+  assert.deepEqual(env.calls.notesOn.map(e => e.note), [36]);
+  ctl.toggleHoldLatch();
+  assert.deepEqual(env.calls.notesOff, [{ note: 36 }]);
+  env.advanceMs(1700);
+  env.flushDueTimers();
+  assert.deepEqual(env.calls.notesOff, [{ note: 36 }]);
+});

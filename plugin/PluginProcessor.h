@@ -76,10 +76,10 @@ public:
     evo::Features features() const { return core.getFeatures(); }
     float hostParamValue (int slot) const;
     void releasePageNotes() noexcept;
-    bool queueNote (int note, float velocity) noexcept;
+    bool queueNote (int note, float velocity, bool automatic = false) noexcept;
 
 private:
-    struct Note { int note; float velocity; };
+    struct Note { int note; float velocity; bool automatic; };
     std::array<Note, 256> notes {};
     juce::AbstractFifo noteQueue { 256 };
     // Only the message-thread producer touches the release reservations.
@@ -89,6 +89,7 @@ private:
     // Audio thread only. A shared pitch has one sounding voice, even in mono.
     enum Source : unsigned char { page = 1, midiInput = 2 };
     std::array<unsigned char, 128> owners {};
+    int previewPitch = -1; // audio thread only
     void dispatchNote (Source, int pitch, float velocity) noexcept;
     mutable juce::CriticalSection editLock; // only editor and state operations
     std::atomic<unsigned> recalled { 0 };
