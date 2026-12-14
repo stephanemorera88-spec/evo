@@ -891,3 +891,36 @@ test('a session saved with example still selects it on restore', async () => {
   assert.equal((await ctl.restore()).creature, 'example');
   assert.equal(ctl.selectedCreature, 'example');
 });
+
+test('external engine voices suppress audition on awaken and typed sentences', async () => {
+  const env = createFakeHost();
+  const ctl = makeController(env);
+  ctl.receiveFeatures({ voices: 1, rms: 0 });
+  ctl.awaken(false);
+  assert.deepEqual(env.calls.notesOn, []);
+  assert.deepEqual(env.calls.notesOff, []);
+
+  const r = await ctl.submitSentence('attack to 60 ms');
+  assert.equal(r.kind, 'applied');
+  assert.equal(ctl.session.patch.env1.attack, 60);
+  env.advanceMs(2000);
+  env.flushDueTimers();
+  assert.deepEqual(env.calls.notesOn, []);
+  assert.deepEqual(env.calls.notesOff, []);
+});
+
+test('typed sentence auditions normally when engine voices are zero', async () => {
+  const env = createFakeHost();
+  const ctl = makeController(env);
+  ctl.receiveFeatures({ voices: 1, rms: 0.1 });
+  await ctl.submitSentence('attack to 60 ms');
+  assert.deepEqual(env.calls.notesOn, []);
+
+  ctl.receiveFeatures({ voices: 0, rms: 0 });
+  const r = await ctl.submitSentence('attack to 80 ms');
+  assert.equal(r.kind, 'applied');
+  assert.equal(env.calls.notesOn.length, 1);
+  env.advanceMs(1650);
+  env.flushDueTimers();
+  assert.equal(env.calls.notesOff.length, 1);
+});

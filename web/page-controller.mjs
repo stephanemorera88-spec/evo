@@ -473,6 +473,8 @@ export function createPageController(schema, opts = {}) {
       return;
     }
     if (activeVoices.size === 0) {
+      // Skip audition when an external voice (MIDI controller or DAW) is already sounding.
+      if ((Number.isFinite(feat.voices) ? feat.voices : 0) > 0) return;
       if (auditionTimerId != null) {
         clearTimer(auditionTimerId);
         auditionTimerId = null;
