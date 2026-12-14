@@ -1,6 +1,7 @@
 #pragma once
 #include <juce_gui_extra/juce_gui_extra.h>
 #include "PluginProcessor.h"
+#include "WebAssets.h"
 
 class EvoEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
@@ -22,6 +23,7 @@ private:
 
     EvoProcessor& proc;
     unsigned pageRevision;
+    const evo::WebAssets assets;
     juce::WebBrowserComponent web;
     juce::int64 frame = 0;
 

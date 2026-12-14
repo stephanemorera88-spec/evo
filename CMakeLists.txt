@@ -7,6 +7,7 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 option(JUCE_COPY_PLUGIN_AFTER_BUILD "Copy plug-ins to the local plug-in folders after building" ON)
+option(EVO_BUNDLE_LOCAL_ASSETS "Include web assets in each bundle for standalone development" ON)
 add_subdirectory(vendor/JUCE)
 
 juce_add_plugin(EVO
@@ -35,11 +36,11 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${EVO_WEB_MANIFE
 
 file(STRINGS "${EVO_WEB_MANIFEST}" EVO_WEB_MANIFEST_LINES ENCODING UTF-8)
 
-set(EVO_STAGED_WEB_SOURCES)
-set(EVO_WEB_TABLE_ROWS)
-set(evo_asset_idx 0)
-file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/evo_web_stage" "${CMAKE_CURRENT_BINARY_DIR}/generated")
-
+set(EVO_ASSET_ROOT "${CMAKE_CURRENT_BINARY_DIR}/web_assets")
+# Rebuild the staging tree so deleted or renamed assets cannot ship.
+file(REMOVE_RECURSE "${EVO_ASSET_ROOT}")
+configure_file("${EVO_WEB_MANIFEST}" "${EVO_ASSET_ROOT}/manifest.txt" COPYONLY)
+set(EVO_WEB_SOURCES)
 foreach(line IN LISTS EVO_WEB_MANIFEST_LINES)
     string(STRIP "${line}" line)
     if(line STREQUAL "" OR line MATCHES "^#")
@@ -52,42 +53,51 @@ foreach(line IN LISTS EVO_WEB_MANIFEST_LINES)
     endif()
     list(GET parts 0 url_path)
     list(GET parts 1 src_rel)
-    list(GET parts 2 asset_mime)
-
-    set(src_abs "${CMAKE_CURRENT_SOURCE_DIR}/${src_rel}")
-    if(NOT EXISTS "${src_abs}")
-        message(FATAL_ERROR "web/manifest.txt: missing source file \"${src_rel}\" for \"${url_path}\"")
+    if(IS_ABSOLUTE "${src_rel}" OR src_rel MATCHES "[.][.]" OR src_rel MATCHES "^~|:|\\\\")
+        message(FATAL_ERROR "web/manifest.txt: invalid source path '${src_rel}'")
     endif()
-
-    set(staged "${CMAKE_CURRENT_BINARY_DIR}/evo_web_stage/evo_asset_${evo_asset_idx}.dat")
-    configure_file("${src_abs}" "${staged}" COPYONLY)
-    list(APPEND EVO_STAGED_WEB_SOURCES "${staged}")
-
-    set(sym "evo_asset_${evo_asset_idx}_dat")
-    string(APPEND EVO_WEB_TABLE_ROWS "    { \"${url_path}\", BinaryData::${sym}, BinaryData::${sym}Size, \"${asset_mime}\" },\n")
-    math(EXPR evo_asset_idx "${evo_asset_idx} + 1")
+    file(REAL_PATH "${src_rel}" src_abs BASE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+    cmake_path(IS_PREFIX CMAKE_CURRENT_SOURCE_DIR "${src_abs}" NORMALIZE inside_repo)
+    if(NOT inside_repo OR NOT EXISTS "${src_abs}" OR IS_DIRECTORY "${src_abs}")
+        message(FATAL_ERROR "web/manifest.txt: invalid source '${src_rel}' for '${url_path}'")
+    endif()
+    if(NOT src_rel IN_LIST EVO_WEB_SOURCES)
+        list(APPEND EVO_WEB_SOURCES "${src_rel}")
+        configure_file("${src_abs}" "${EVO_ASSET_ROOT}/${src_rel}" COPYONLY)
+    endif()
 endforeach()
 
-if(evo_asset_idx EQUAL 0)
+if(NOT EVO_WEB_SOURCES)
     message(FATAL_ERROR "web/manifest.txt contains no assets. Run: node lang/build-manifest.mjs")
 endif()
 
-set(EVO_WEB_TABLE_CONTENT "#pragma once\n#include \"BinaryData.h\"\n\nstruct EvoWebAsset { const char* urlPath; const char* data; int size; const char* mime; };\n\nstatic const EvoWebAsset kEvoWebAssets[] = {\n${EVO_WEB_TABLE_ROWS}};\n")
-file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/generated/WebAssetTable.h.tmp" "${EVO_WEB_TABLE_CONTENT}")
-execute_process(COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-    "${CMAKE_CURRENT_BINARY_DIR}/generated/WebAssetTable.h.tmp"
-    "${CMAKE_CURRENT_BINARY_DIR}/generated/WebAssetTable.h")
-
-juce_add_binary_data(EvoWebAssets SOURCES ${EVO_STAGED_WEB_SOURCES})
+# Stage before JUCE signs or copies the plug-in. Remove stale local resources
+# even when switching an existing build to shared-only packaging.
+if(APPLE)
+    foreach(target EVO_Standalone EVO_VST3 EVO_AU)
+        set(web_dir "$<TARGET_BUNDLE_DIR:${target}>/Contents/Resources/web")
+        add_custom_command(TARGET ${target} PRE_LINK
+            COMMAND "${CMAKE_COMMAND}" -E rm -rf "${web_dir}" VERBATIM)
+        if(EVO_BUNDLE_LOCAL_ASSETS)
+            set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${EVO_WEB_MANIFEST}")
+            foreach(src IN LISTS EVO_WEB_SOURCES)
+                set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/${src}")
+            endforeach()
+            add_custom_command(TARGET ${target} PRE_LINK
+                COMMAND "${CMAKE_COMMAND}" -E copy_directory "${EVO_ASSET_ROOT}" "${web_dir}" VERBATIM)
+        endif()
+    endforeach()
+endif()
 
 target_sources(EVO
     PRIVATE
         plugin/PluginProcessor.cpp
         plugin/PluginEditor.cpp)
 
-target_include_directories(EVO PRIVATE plugin dsp "${CMAKE_CURRENT_BINARY_DIR}/generated")
+target_include_directories(EVO PRIVATE plugin dsp)
 
 target_compile_definitions(EVO
+    PRIVATE EVO_ASSET_VERSION="${PROJECT_VERSION}"
     PUBLIC
         JUCE_WEB_BROWSER=1
         JUCE_USE_CURL=0
@@ -95,7 +105,6 @@ target_compile_definitions(EVO
 
 target_link_libraries(EVO
     PRIVATE
-        EvoWebAssets
         juce::juce_audio_utils
         juce::juce_gui_extra
         juce::juce_dsp
