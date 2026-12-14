@@ -6,9 +6,9 @@ Created by [Stephane Morera](https://stephanemorera.com), built openly with Clau
 
 EVO is a synthesizer plugin for macOS, built as a VST3 and a standalone app, whose interface is an animated creature. You shape the sound by typing plain sentences such as "brighter" or "put the wobble rate on macro 3", and the creature moves with what the plugin measures in the audio.
 
-[![The alive-3d creature in the EVO standalone app, one eye with a white-hot core inside a dark chrome body lit by amber veins](docs/evo-card-2026-12-13.jpg)](https://stephanemorera88-spec.github.io/evo/)
+[![The alive-3d creature in EVO, an iridescent glass organism with a pink crystal crown, a luminous vortex eye and orbiting droplets on black](docs/evo-card-2026-12-15.jpg)](https://stephanemorera88-spec.github.io/evo/)
 
-The picture links to the [EVO site](https://stephanemorera88-spec.github.io/evo/), where the creature runs live in your browser and three recorded clips play with sound.
+The picture links to the [EVO site](https://stephanemorera88-spec.github.io/evo/), where the creature runs live in your browser and recorded clips play with sound.
 
 The Analog Console button switches to a knob view of the same patch.
 
@@ -83,7 +83,7 @@ Open http://localhost:8000/creatures/lab.html, pick a creature and a track, and 
 
 Get the universal macOS 13 build (`EVO.app` and `EVO.vst3` for Apple silicon and Intel Macs) from [GitHub Releases](https://github.com/stephanemorera88-spec/evo/releases). Copy `EVO.vst3` to `~/Library/Audio/Plug-Ins/VST3/` if you want to load it in a DAW.
 
-macOS will warn on first open because this build is not notarized with Apple. Dismiss the warning, open System Settings, go to Privacy & Security, and click Open Anyway.
+macOS will warn on first open because this build is not notarized with Apple. Click Done (never Move to Trash), open System Settings, go to Privacy & Security, and click Open Anyway. The same prompt appears once for `EVO.vst3` the first time your DAW scans it.
 
 ### Build from source
 
