@@ -348,6 +348,23 @@ function parseHtmlAttributes(attrText) {
   return attrs;
 }
 
+export function extractCssAssets(css) {
+  const cleaned = String(css || '').replace(/\/\*[\s\S]*?\*\//g, '');
+  const specs = [];
+  const importRe = /@import\s+(?:url\(\s*(?:"([^"]*)"|'([^']*)'|([^'")\s]+))\s*\)|"([^"]*)"|'([^']*)')/gi;
+  let m;
+  while ((m = importRe.exec(cleaned)) !== null) {
+    const spec = (m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5] ?? '').trim();
+    if (spec) specs.push({ kind: 'css', spec });
+  }
+  const urlRe = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^'")\s]+))\s*\)/gi;
+  while ((m = urlRe.exec(cleaned)) !== null) {
+    const spec = (m[1] ?? m[2] ?? m[3] ?? '').trim();
+    if (spec) specs.push({ kind: 'asset', spec });
+  }
+  return specs;
+}
+
 export function extractHtmlAssets(html) {
   const cleaned = html.replace(/<!--[\s\S]*?-->/g, '');
   const refs = [];
@@ -515,7 +532,8 @@ export function collectManifest(rootDir = REPO_ROOT) {
     const urlPath = resolveUrlPath('index.html', ref.spec);
     if (!urlPath) continue;
     const srcPath = resolveSourcePath(rootAbs, urlPath, indexSrc);
-    register(urlPath, srcPath, { crawl: ref.kind === 'module' });
+    const isCrawlable = ref.kind === 'module' || /\.css$/i.test(urlPath);
+    register(urlPath, srcPath, { crawl: isCrawlable });
   }
 
   // Register every creature's runtime assets and crawl its JS/MJS modules.
@@ -526,7 +544,7 @@ export function collectManifest(rootDir = REPO_ROOT) {
     }
   }
 
-  // Transitive crawl of static ES-module imports across web/, lang/, and creatures/.
+  // Transitive crawl of static ES-module imports and CSS url() assets across web/, lang/, and creatures/.
   while (crawlQueue.length > 0) {
     const { urlPath, srcPath } = crawlQueue.shift();
     if (crawled.has(urlPath)) continue;
@@ -534,6 +552,17 @@ export function collectManifest(rootDir = REPO_ROOT) {
     if (urlPath === 'creatures/list.mjs') continue;
 
     const source = readFileSync(join(rootAbs, srcPath), 'utf8');
+    if (/\.css$/i.test(urlPath)) {
+      for (const ref of extractCssAssets(source)) {
+        if (!isLocalSpecifier(ref.spec, { allowRelativeWithoutDot: true })) continue;
+        const targetUrl = resolveUrlPath(urlPath, ref.spec);
+        if (!targetUrl) continue;
+        const targetSrc = resolveSourcePath(rootAbs, targetUrl, srcPath);
+        register(targetUrl, targetSrc, { crawl: /\.css$/i.test(targetUrl) });
+      }
+      continue;
+    }
+
     for (const spec of extractModuleSpecifiers(source)) {
       if (!isLocalSpecifier(spec)) continue;
       const targetUrl = resolveUrlPath(urlPath, spec);
