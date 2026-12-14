@@ -8,6 +8,7 @@
 #   - /Applications/EVO.app
 #   - /Library/Audio/Plug-Ins/VST3/EVO.vst3
 #   - /Library/Audio/Plug-Ins/Components/EVO.component (when staged)
+#   - /Library/Application Support/EVO/assets/<version>/
 
 set -euo pipefail
 
@@ -30,6 +31,8 @@ Options:
   --app <path>            Explicit path to EVO.app.
   --vst3 <path>           Explicit path to EVO.vst3.
   --au <path>             Optional explicit path to EVO.component.
+  --assets-dir <dir>      Staged web_assets directory (defaults to the app's
+                          Resources/web or the CMake build's web_assets).
   --version <ver>         Package version (default: EVO_VERSION env or CMakeLists.txt version).
   --out-dir <dir>         Output directory (default: <repo>/build/pkg).
   --require-universal     Fail unless each bundle binary contains both x86_64 and arm64 slices.
@@ -74,6 +77,7 @@ STAGE_DIR=""
 APP_PATH=""
 VST3_PATH=""
 AU_PATH=""
+ASSETS_DIR=""
 VERSION="$(detect_default_version)"
 OUT_DIR="${REPO_ROOT}/build/pkg"
 REQUIRE_UNIVERSAL=0
@@ -99,6 +103,11 @@ while [[ $# -gt 0 ]]; do
         --au)
             [[ $# -ge 2 ]] || die "--au requires an argument"
             AU_PATH="$2"
+            shift 2
+            ;;
+        --assets-dir)
+            [[ $# -ge 2 ]] || die "--assets-dir requires an argument"
+            ASSETS_DIR="$2"
             shift 2
             ;;
         --version)
@@ -171,6 +180,24 @@ for tool in ditto xattr codesign pkgbuild productbuild plutil xmllint lipo pytho
     command -v "${tool}" >/dev/null 2>&1 || die "required macOS tool not found: ${tool}"
 done
 
+for bundle in "${APP_PATH}" "${VST3_PATH}" "${AU_PATH}"; do
+    [[ -n "${bundle}" ]] || continue
+    bundle_version="$(plutil -extract CFBundleShortVersionString raw -o - "${bundle}/Contents/Info.plist")" \
+        || die "cannot read CFBundleShortVersionString from ${bundle}"
+    [[ "${bundle_version}" == "${VERSION}" ]] \
+        || die "version mismatch: ${bundle} is ${bundle_version}, shared assets require ${VERSION}"
+done
+
+if [[ -z "${ASSETS_DIR}" ]]; then
+    if [[ -f "${APP_PATH}/Contents/Resources/web/manifest.txt" ]]; then
+        ASSETS_DIR="${APP_PATH}/Contents/Resources/web"
+    elif [[ -n "${STAGE_DIR}" ]]; then
+        ASSETS_DIR="$(resolve_from_stage_dir "${STAGE_DIR}" web_assets ../web_assets ../../web_assets || true)"
+    fi
+fi
+[[ -n "${ASSETS_DIR}" && -f "${ASSETS_DIR}/manifest.txt" ]] \
+    || die "missing shared web assets: pass --assets-dir <build>/web_assets"
+
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/evo-pkg-build.XXXXXX")"
 cleanup() {
     rm -rf "${WORK_DIR}"
@@ -210,6 +237,10 @@ stage_clean_sign_and_package() {
 
     # Copy without extended attributes or resource forks, leaving source untouched.
     ditto --noextattr --norsrc "${src_bundle}" "${staged_bundle}"
+    # Strip only the temporary copy, before signing its final contents.
+    [[ ! -L "${staged_bundle}/Contents" && ! -L "${staged_bundle}/Contents/Resources" ]] \
+        || die "unexpected linked bundle directory: ${bundle_name}"
+    rm -rf "${staged_bundle}/Contents/Resources/web"
 
     # Strip AppleDouble resource forks and Finder metadata files.
     find "${staged_bundle}" \( -name '._*' -o -name '.DS_Store' \) -exec rm -f {} +
@@ -268,6 +299,54 @@ PY
 
     xattr -d com.apple.quarantine "${out_pkg}" 2>/dev/null || true
 }
+
+# Copy only manifest sources, once per path. Never ship unrelated staging files.
+ASSETS_PAYLOAD="${WORK_DIR}/payload/assets"
+python3 - "${ASSETS_DIR}" "${ASSETS_PAYLOAD}" <<'PY'
+from pathlib import Path
+import shutil, sys
+
+root, dest = map(Path, sys.argv[1:])
+root = root.resolve()
+manifest = root / "manifest.txt"
+if manifest.is_symlink():
+    sys.exit("error: linked asset manifest")
+sources = {"manifest.txt"}
+urls = set()
+for line in manifest.read_text(encoding="utf-8").splitlines():
+    line = line.strip()
+    if not line or line.startswith("#"):
+        continue
+    parts = line.split("|")
+    if len(parts) != 3 or not all(parts):
+        sys.exit(f"error: invalid manifest entry {line!r}")
+    url, src, mime = parts
+    for name in (url, src):
+        if name.startswith(("/", "~")) or ".." in name or ":" in name or "\\" in name:
+            sys.exit(f"error: invalid asset path {name!r}")
+    if url in urls:
+        sys.exit(f"error: duplicate asset URL {url!r}")
+    urls.add(url)
+    sources.add(src)
+if "index.html" not in urls:
+    sys.exit("error: no index.html in asset manifest")
+for name in sorted(sources):
+    source = root / name
+    if not source.is_file() or source.resolve() != source:
+        sys.exit(f"error: missing or linked asset {name!r}")
+    target = dest / name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, target)
+    target.chmod(0o644)
+for directory in [dest, *dest.rglob("*")]:
+    if directory.is_dir():
+        directory.chmod(0o755)
+print(f"Staged {len(urls)} URLs from {len(sources) - 1} unique web assets")
+PY
+pkgbuild --root "${ASSETS_PAYLOAD}" \
+    --identifier "com.evoix.evo.pkg.assets" --version "${VERSION}" \
+    --install-location "/Library/Application Support/EVO/assets/${VERSION}" \
+    "${PKGS_DIR}/EVO-Assets.pkg" >/dev/null
 
 stage_clean_sign_and_package \
     "app" "${APP_PATH}" "EVO.app" \

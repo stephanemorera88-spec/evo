@@ -122,7 +122,7 @@ The sections below are for people working on the code.
 ## Layout
 
 ```
-CMakeLists.txt        JUCE plugin target (EVO), binary data for the web assets
+CMakeLists.txt        JUCE plugin target (EVO), staging for the web assets
 plugin/               PluginProcessor (owns the DSP core, nine host parameters, state save and restore)
                       PluginEditor (WebBrowserComponent, native functions, resource provider)
 dsp/EvoCore.h         header-only DSP core, no JUCE
@@ -166,7 +166,7 @@ node tools/alive-forms/cut-forms.mjs # writes creatures/alive-forms/forms.mp4 an
 - An editor timer (60 Hz) emits a `features` event into the page with those numbers.
 - The page calls native functions `applyEdits([{param, value}])`, `noteOn(note, vel)` and `noteOff(note)`.
 - MIDI from the host is rendered sample-accurately inside `processBlock`. Notes played from the page go through a bounded lock-free queue that always keeps room to release every held note.
-- The page is served from binary data through the resource provider (`/` and `/juce.js`).
+- The editor serves files listed in the web manifest through its resource provider. Development builds include the assets in each bundle. The [macOS installer](packaging/macos/README.md) shares one versioned asset tree across all formats.
 
 ## Language layer
 
