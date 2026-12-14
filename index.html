@@ -7,7 +7,7 @@
 <meta name="description" content="Your synth comes to life. The creature is the instrument. EVO is an open source VST3 synth and standalone app for macOS that you shape by typing a sentence or dragging the creature.">
 <meta property="og:title" content="EVO. Your synth comes to life.">
 <meta property="og:description" content="The creature is the instrument. An open source VST3 synthesizer for macOS that you shape by typing a sentence or dragging the creature.">
-<meta property="og:image" content="https://stephanemorera88-spec.github.io/evo/docs/evo-card-2026-12-13.jpg">
+<meta property="og:image" content="https://stephanemorera88-spec.github.io/evo/docs/evo-card-2026-12-15.jpg">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://stephanemorera88-spec.github.io/evo/">
 <meta property="og:site_name" content="EVO">
@@ -16,7 +16,7 @@
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="EVO. Your synth comes to life.">
 <meta name="twitter:description" content="The creature is the instrument. An open source VST3 synth for macOS.">
-<meta name="twitter:image" content="https://stephanemorera88-spec.github.io/evo/docs/evo-card-2026-12-13.jpg">
+<meta name="twitter:image" content="https://stephanemorera88-spec.github.io/evo/docs/evo-card-2026-12-15.jpg">
 <meta name="color-scheme" content="dark">
 <link rel="icon" href="data:,">
 <style>
@@ -179,11 +179,11 @@
 
   <section id="demo">
     <figure>
-      <video controls playsinline preload="none" width="1280" height="816" poster="docs/evo-type-and-flip-2026-12-13.jpg">
-        <source src="docs/evo-type-and-flip-2026-12-13.mp4" type="video/mp4">
-        <a href="docs/evo-type-and-flip-2026-12-13.mp4">Download the 34 second clip</a>
+      <video controls playsinline preload="none" width="1280" height="792" poster="docs/evo-lead-2026-12-15.jpg">
+        <source src="docs/evo-lead-2026-12-15.mp4" type="video/mp4">
+        <a href="docs/evo-lead-2026-12-15.mp4">Download the 2 minute 20 second clip</a>
       </video>
-      <figcaption>Recorded on 13 December in the standalone app and played by hand. The creature starts as a purple crystal eye in blue glass. At 5 seconds "distortion" is typed into the sentence bar, and within four seconds the creature is molten orange with a metal turbine iris. At 16 seconds "wobble" is typed in. At 22 seconds the view cuts to the Analog Console with no sound, and at 26 seconds it flips back to the creature as the sound comes in. A white starburst follows at 30 seconds.</figcaption>
+      <figcaption>Recorded in the standalone app and played by hand while dragging the creature and holding notes. The dark shell opens into violet glass at 4 seconds, turns molten orange under heavy drive and resonance from 10 to 20 seconds, then moves through orbiting reverb droplets, a pink crystal crown at 50 seconds, a closed cyan shell at 1:20, and a wide faceted iris before returning to molten ruby at 2:00. The control pill at the top names each parameter as it moves.</figcaption>
     </figure>
   </section>
 
@@ -203,17 +203,6 @@
     </div>
   </section>
 
-  <section>
-    <h2>Played by hand</h2>
-    <figure>
-      <video controls playsinline preload="none" width="1280" height="816" poster="docs/evo-colour-2026-12-13.jpg">
-        <source src="docs/evo-colour-2026-12-13.mp4" type="video/mp4">
-        <a href="docs/evo-colour-2026-12-13.mp4">Download the 20 second clip</a>
-      </video>
-      <figcaption>It starts near dark. The purple crystal eye appears about 2 seconds in, then blue glass over orange. Recorded on 13 December in the standalone app and played by hand.</figcaption>
-    </figure>
-  </section>
-
   <section class="two">
     <div>
       <h2>The same patch, as knobs</h2>
@@ -221,11 +210,11 @@
       <p class="dim">A DAW or a hardware controller reaches the eight macros and the master level.</p>
     </div>
     <figure>
-      <video controls playsinline preload="none" width="1280" height="816" poster="docs/evo-console-to-creature-2026-12-13.jpg">
-        <source src="docs/evo-console-to-creature-2026-12-13.mp4" type="video/mp4">
-        <a href="docs/evo-console-to-creature-2026-12-13.mp4">Download the 12 second clip</a>
+      <video controls playsinline preload="none" width="1280" height="792" poster="docs/evo-console-flip-2026-12-15.jpg">
+        <source src="docs/evo-console-flip-2026-12-15.mp4" type="video/mp4">
+        <a href="docs/evo-console-flip-2026-12-15.mp4">Download the 28 second clip</a>
       </video>
-      <figcaption>Four seconds of the Analog Console, then the flip back to the creature and the starburst. Recorded on 13 December in the standalone app.</figcaption>
+      <figcaption>Sixteen seconds inside the Analog Console dragging LFO 1 onto Filter 1 cutoff and shaping the envelope, then a flip back to the molten creature and white starburst on the same patch.</figcaption>
     </figure>
   </section>
 
@@ -258,7 +247,7 @@ python3 -m http.server 8000
     <div>
       <h2>Download for Mac</h2>
       <p>Grab the universal macOS 13 build from <a href="https://github.com/stephanemorera88-spec/evo/releases">GitHub Releases</a>. It ships with <code>EVO.app</code> and <code>EVO.vst3</code> for Apple silicon and Intel Macs.</p>
-      <p class="dim">macOS will warn on first open because this build is not notarized with Apple. Dismiss the warning, open System Settings, go to Privacy &amp; Security, and click Open Anyway.</p>
+      <p class="dim">macOS will warn on first open because this build is not notarized with Apple. Click Done (never Move to Trash), open System Settings, go to Privacy &amp; Security, and click Open Anyway. The same prompt appears once for <code>EVO.vst3</code> the first time your DAW scans it.</p>
       <div class="row">
         <a class="btn" href="https://github.com/stephanemorera88-spec/evo/releases">Download universal build</a>
       </div>
@@ -311,8 +300,8 @@ cmake --build build --target EVO_Standalone EVO_VST3 -j 8</code></pre>
 
   function showStill() {
     const img = new Image();
-    img.src = "docs/evo-card-2026-12-13.jpg";
-    img.alt = "The EVO creature, one eye with a white-hot core inside a dark chrome body lit by amber veins.";
+    img.src = "docs/evo-card-2026-12-15.jpg";
+    img.alt = "The alive-3d creature in EVO, an iridescent glass organism with a pink crystal crown, a luminous vortex eye and orbiting droplets on black.";
     stage.replaceChildren(img);
     trackRow.hidden = true;
   }
