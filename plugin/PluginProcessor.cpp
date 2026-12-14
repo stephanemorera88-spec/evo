@@ -434,6 +434,10 @@ void EvoProcessor::getStateInformation (juce::MemoryBlock& dest)
 
 void EvoProcessor::setStateInformation (const void* data, int size)
 {
+    // Standalone opens fresh on the initial ("Start Over") patch instead of restoring
+    // JUCE's auto-saved last session from EVO.settings on launch. Explicit state loads
+    // after launch and all DAW project recall (VST3/AU) work normally.
+    if (wrapperType == wrapperType_Standalone && ! standaloneHasOpenedEditor.load (std::memory_order_acquire)) return;
     if (data == nullptr || size <= 0) return;
     const auto v = juce::JSON::parse (juce::String::fromUTF8 ((const char*) data, size));
     if (! v.isObject()) return;
@@ -470,6 +474,10 @@ void EvoProcessor::setStateInformation (const void* data, int size)
     updateMacroNames();
 }
 
-juce::AudioProcessorEditor* EvoProcessor::createEditor() { return new EvoEditor (*this); }
+juce::AudioProcessorEditor* EvoProcessor::createEditor()
+{
+    standaloneHasOpenedEditor.store (true, std::memory_order_release);
+    return new EvoEditor (*this);
+}
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new EvoProcessor(); }

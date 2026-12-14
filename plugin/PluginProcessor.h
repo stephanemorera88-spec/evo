@@ -108,6 +108,7 @@ private:
     evo::Core core;
     std::array<juce::AudioParameterFloat*, kNumHostParams> hostParams {};
     std::array<bool, kNumHostParams> openGestures {}; // message thread only
+    std::atomic<bool> standaloneHasOpenedEditor { false };
     std::array<MacroParameter*, kNumMacros> macroParams {};
     juce::String patchJson;
     juce::String sessionJson;
