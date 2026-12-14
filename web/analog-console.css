@@ -1,87 +1,97 @@
-/* Analog Console view, inlined into web/index.html by lang/build-page.mjs.
- * Rules are scoped to the console's own ids and classes and leave #glCanvas, #awakenVeil and
- * #whisperZone alone, except the console-mode block that hides the creature controls. */
+/* Analog Console view — Direction C Dark Gunmetal Brushed Stainless Steel & Blender 3D Hardware Kit.
+ * Scoped to console ids/classes; frames live #glCanvas inside the center porthole on SYNTH tab
+ * and restores full-viewport #glCanvas in Creature view. */
 
 :root {
-  --ac-bg-chassis: #151311;
-  --ac-bg-panel: #1b1815;
-  --ac-bg-card: #211d19;
-  --ac-bg-card-hi: #28231e;
-  --ac-bg-well: #0d0b09;
-  --ac-bg-input: #12100e;
-  --ac-border: rgba(214, 175, 130, 0.14);
-  --ac-border-hi: rgba(245, 158, 11, 0.38);
-  --ac-brass: #c99a5b;
-  --ac-brass-dim: #8a6c44;
-  --ac-amber: #f59e0b;
-  --ac-amber-hi: #ffb84d;
-  --ac-copper: #e86f2c;
-  --ac-teal: #5eead4;
-  --ac-red: #e05246;
-  --ac-text: #ebe3d5;
-  --ac-text-mid: #b8ab96;
-  --ac-text-dim: #7c7162;
-  --ac-font: 'Inter', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif;
-  --ac-mono: 'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace;
+  --console-accent: #2D5BFF;
+  --console-accent-mid: #5E8BFF;
+  --console-accent-hot: #E8F1FF;
+  --console-accent-glow: rgba(45, 91, 255, 0.82);
+
+  /* Single 1-line toggle for Filter & LFO scope curve tint (flip to e.g. #22D3EE for cyan) */
+  --console-scope-accent: #2D5BFF;
+
+  --ac-bg-chassis: #060709;
+  --ac-bg-panel: #0a0c10;
+  --ac-bg-card: #282c33;
+  --ac-bg-well: #030611;
+  --ac-border: rgba(205, 218, 238, 0.18);
+  --ac-border-hi: rgba(75, 125, 255, 0.58);
+  --ac-text: #dde3ed;
+  --ac-text-mid: #aeb6c4;
+  --ac-text-dim: #7c8594;
+  --ac-red: #f87171;
+  --ac-font: 'Inter', -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif;
+  --ac-mono: 'SF Mono', 'JetBrains Mono', ui-monospace, Menlo, Monaco, monospace;
+
+  /* Default porthole geometry for 1120x700 (dynamically synced by ResizeObserver) */
+  --porthole-cx: 560px;
+  --porthole-cy: 222px;
+  --porthole-ring-sz: 294px;
+  --porthole-canvas-sz: 246px;
+  --porthole-clip-r: 100px;
 }
 
-/* Mode switch, fixed top right above both views */
+/* Floating Mode Switch in Creature view (hidden in Console view where header docks CREATURE/CONSOLE) */
 #evoModeToggle {
   position: fixed;
-  top: 7px;
-  right: 20px;
+  top: 8px;
+  right: 16px;
   z-index: 80;
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 3px;
   padding: 3px;
-  border-radius: 999px;
-  background: linear-gradient(180deg, rgba(29, 25, 21, 0.88), rgba(16, 14, 12, 0.92));
-  border: 1px solid rgba(201, 154, 91, 0.34);
-  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 224, 178, 0.12);
+  border-radius: 4px;
+  background: rgba(8, 10, 14, 0.84);
+  border: 1px solid rgba(185, 200, 225, 0.24);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.12);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   cursor: default;
 }
 
+body.console-mode #evoModeToggle {
+  display: none !important;
+}
+
 #evoModeToggle .mode-btn {
   appearance: none;
   border: none;
-  background: transparent;
-  color: var(--ac-text-dim);
+  height: 23px;
+  padding: 0 9px 0 16px;
+  background-image: var(--cap-off, url('./assets/console/btn_off.webp'));
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  color: #cfd5df;
   font-family: var(--ac-font);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.12em;
+  font-size: 7.5px;
+  font-weight: 800;
+  letter-spacing: 0.10em;
   text-transform: uppercase;
-  padding: 5px 11px;
-  border-radius: 999px;
   cursor: pointer;
-  transition: color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  justify-content: center;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.92);
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.55));
 }
 
 #evoModeToggle .mode-btn:hover {
-  color: var(--ac-text);
+  color: #ffffff;
 }
 
 #evoModeToggle .mode-btn.active {
-  color: #16110c;
-  background: linear-gradient(180deg, #ffb84d 0%, #e58322 100%);
-  box-shadow: 0 0 12px rgba(245, 158, 11, 0.42), inset 0 1px 0 rgba(255, 245, 220, 0.45);
+  background-image: var(--cap-act, url('./assets/console/btn_active.webp'));
+  color: #f4f8ff;
+  text-shadow: 0 0 6px rgba(45, 91, 255, 0.55), 0 1px 2px rgba(0, 0, 0, 0.95);
 }
 
 #evoModeToggle .mode-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: currentColor;
-  opacity: 0.7;
+  display: none;
 }
 
-/* Hide the creature's sentence bar in Console mode; the console docks its own */
+/* Hide Creature HUD & floating whisper bar in Console mode */
 body.console-mode #whisperZone,
 body.console-mode #awakenVeil {
   opacity: 0 !important;
@@ -92,6 +102,80 @@ body.console-mode {
   cursor: default;
 }
 
+/* Live #glCanvas framing inside the Center Specimen Porthole on SYNTH tab */
+body.console-mode #glCanvas {
+  inset: auto;
+  left: calc(var(--porthole-cx) - var(--porthole-canvas-sz) * 0.5);
+  top: calc(var(--porthole-cy) - var(--porthole-canvas-sz) * 0.5);
+  width: var(--porthole-canvas-sz);
+  height: var(--porthole-canvas-sz);
+  clip-path: circle(var(--porthole-clip-r) at 50% 50%);
+  -webkit-clip-path: circle(var(--porthole-clip-r) at 50% 50%);
+  z-index: 42;
+  cursor: grab;
+  background: #030407;
+}
+
+body.console-mode #glCanvas:active {
+  cursor: grabbing;
+}
+
+body.console-mode.console-porthole-hidden #glCanvas {
+  z-index: 1;
+  opacity: 0;
+  pointer-events: none !important;
+}
+
+/* Raytraced 3D Porthole Bezel Ring & Engraved Plaques layered cleanly above #glCanvas rim */
+#acPortholeBezel {
+  position: fixed;
+  left: calc(var(--porthole-cx) - var(--porthole-ring-sz) * 0.5);
+  top: calc(var(--porthole-cy) - var(--porthole-ring-sz) * 0.5);
+  width: var(--porthole-ring-sz);
+  height: var(--porthole-ring-sz);
+  z-index: 43;
+  pointer-events: none;
+  display: none;
+}
+
+body.console-mode:not(.console-porthole-hidden) #acPortholeBezel {
+  display: block;
+}
+
+.porthole-ring-layer {
+  position: absolute;
+  inset: 0;
+  background-image: url('./assets/console/porthole_ring.webp');
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.72));
+}
+
+/* Exact measured plaque centers on porthole_ring.webp (y=57.5/512 = 11.23% top, y=448.5/512 = 87.60% bot) */
+.porthole-plaque-txt {
+  position: absolute;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 2;
+  font-family: var(--ac-font);
+  font-size: 6.1px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  line-height: 1;
+  color: #14171c;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.52);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.porthole-plaque-txt.top {
+  top: 11.23%;
+}
+
+.porthole-plaque-txt.bot {
+  top: 87.60%;
+}
+
 /* Main Analog Console Shell */
 #analogConsole {
   position: fixed;
@@ -99,70 +183,73 @@ body.console-mode {
   z-index: 40;
   display: none;
   flex-direction: row;
-  background:
-    repeating-linear-gradient(
-      90deg,
-      rgba(255, 232, 200, 0.012) 0px,
-      rgba(255, 232, 200, 0.012) 1px,
-      transparent 1px,
-      transparent 3px
-    ),
-    radial-gradient(ellipse at 50% 0%, #26211c 0%, #161412 58%, #100e0c 100%);
+  background: #060709;
   color: var(--ac-text);
   font-family: var(--ac-font);
   font-size: 11px;
   cursor: default;
   overflow: hidden;
+  -webkit-font-smoothing: antialiased;
 }
 
 body.console-mode #analogConsole {
   display: flex;
 }
 
-/* Wooden side rails */
-.ac-wood-rail {
-  width: 14px;
-  flex: 0 0 14px;
+/* Machined Dark Gunmetal Stainless Rack Ears */
+.ac-rack-ear {
+  width: 15px;
+  flex: 0 0 15px;
   position: relative;
-  background:
-    repeating-linear-gradient(
-      180deg,
-      rgba(15, 7, 3, 0.16) 0px,
-      rgba(15, 7, 3, 0.16) 2px,
-      rgba(120, 68, 34, 0.08) 2px,
-      rgba(120, 68, 34, 0.08) 7px
-    ),
-    linear-gradient(90deg, #27140a 0%, #59331c 38%, #472714 70%, #1e0f07 100%);
-  box-shadow: inset 1px 0 0 rgba(255, 204, 148, 0.18), inset -1px 0 0 rgba(0, 0, 0, 0.75);
   z-index: 4;
+  background-color: #363a41;
+  background-image: url('./assets/console/steel_plate_base.webp');
+  background-size: cover;
+  border-right: 2px solid #040506;
+  box-shadow: inset 1px 0 0 rgba(220, 230, 245, 0.28), 2px 0 8px rgba(0, 0, 0, 0.9);
 }
 
-.ac-wood-rail.right {
-  background:
-    repeating-linear-gradient(
-      180deg,
-      rgba(15, 7, 3, 0.16) 0px,
-      rgba(15, 7, 3, 0.16) 2px,
-      rgba(120, 68, 34, 0.08) 2px,
-      rgba(120, 68, 34, 0.08) 7px
-    ),
-    linear-gradient(90deg, #1e0f07 0%, #472714 30%, #59331c 62%, #27140a 100%);
+.ac-rack-ear.right {
+  border-right: none;
+  border-left: 2px solid #040506;
+  box-shadow: inset -1px 0 0 rgba(220, 230, 245, 0.28), -2px 0 8px rgba(0, 0, 0, 0.9);
 }
 
-.ac-wood-rail::before,
-.ac-wood-rail::after {
-  content: '';
+.ear-slot {
   position: absolute;
-  left: 3px;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 35%, #d6b27c, #6e522d 70%, #2a1d0f);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.8), inset 0 1px 0 rgba(255, 236, 200, 0.35);
+  left: 1.5px;
+  width: 12px;
+  height: 16px;
+  border-radius: 6px;
+  background: #050608;
+  box-shadow: inset 0 2px 4px #000, 0 1px 0 rgba(220, 230, 245, 0.22);
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
-.ac-wood-rail::before { top: 14px; }
-.ac-wood-rail::after { bottom: 14px; }
+/* 3D Raytraced Torx Fasteners */
+.torx-screw {
+  width: 11px;
+  height: 11px;
+  background: url('./assets/console/screw.webp') center / contain no-repeat;
+  pointer-events: none;
+  flex-shrink: 0;
+}
+
+.torx-screw.ear {
+  width: 10px;
+  height: 10px;
+}
+
+.torx-screw.corner {
+  position: absolute;
+  z-index: 5;
+}
+.torx-screw.tl { top: 3.5px; left: 3.5px; }
+.torx-screw.tr { top: 3.5px; right: 3.5px; }
+.torx-screw.bl { bottom: 3.5px; left: 3.5px; }
+.torx-screw.br { bottom: 3.5px; right: 3.5px; }
 
 /* Inner Metal Chassis Column */
 .ac-chassis {
@@ -172,84 +259,163 @@ body.console-mode #analogConsole {
   flex-direction: column;
   height: 100%;
   overflow: hidden;
-  border-left: 1px solid rgba(0, 0, 0, 0.8);
-  border-right: 1px solid rgba(0, 0, 0, 0.8);
+  background: #07080a;
+  position: relative;
+  z-index: 3;
 }
 
-/* Top Hardware Header Bar */
+/* Subtle Dark Carbon / Machined Header & Keybed Trim */
+.carbon-trim {
+  background-color: #16181c;
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0%, rgba(0, 0, 0, 0.28) 100%),
+    linear-gradient(45deg, #1d2025 25%, transparent 25%, transparent 75%, #1d2025 75%, #1d2025),
+    linear-gradient(45deg, #24282e 25%, #111317 25%, #111317 75%, #24282e 75%, #24282e);
+  background-size: 100% 100%, 6px 6px, 6px 6px;
+  background-position: 0 0, 0 0, 3px 3px;
+}
+
+/* Top Hardware Header Bar (locked 38px) */
 .ac-header {
-  height: 42px;
-  flex: 0 0 42px;
+  height: 38px;
+  flex: 0 0 38px;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 0 330px 0 12px; /* room for the fixed #evoModeToggle */
-  background: linear-gradient(180deg, #25201c 0%, #191613 100%);
-  border-bottom: 1px solid rgba(201, 154, 91, 0.2);
-  box-shadow: inset 0 1px 0 rgba(255, 230, 190, 0.08), 0 2px 10px rgba(0, 0, 0, 0.55);
+  gap: 7px;
+  padding: 0 10px;
+  border-bottom: 2px solid #040507;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 3px 10px rgba(0, 0, 0, 0.88);
+  position: relative;
 }
 
-.ac-brand {
+.brand-plate {
   display: flex;
   align-items: baseline;
-  gap: 7px;
-  margin-right: 4px;
+  gap: 6px;
+  padding: 3px 9px;
+  border-radius: 2.5px;
+  background: linear-gradient(180deg, #747a84 0%, #585d66 52%, #444850 100%);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.88), inset 0 1px 0 rgba(255, 255, 255, 0.48), inset 0 -1px 0 rgba(0, 0, 0, 0.65);
+  flex-shrink: 0;
 }
 
-.ac-brand-title {
-  font-size: 14px;
-  font-weight: 700;
-  letter-spacing: 0.22em;
-  color: var(--ac-amber-hi);
-  text-shadow: 0 0 14px rgba(245, 158, 11, 0.32);
+.brand-plate b {
+  font-size: 13px;
+  font-weight: 900;
+  letter-spacing: 0.20em;
+  color: #0b0d10;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.38);
 }
 
-.ac-brand-sub {
-  font-size: 9px;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  color: var(--ac-brass-dim);
+.brand-plate span {
+  font-size: 7.4px;
+  font-weight: 800;
+  letter-spacing: 0.13em;
+  color: #16181d;
   text-transform: uppercase;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.32);
+  white-space: nowrap;
 }
 
-/* Main Tab Strip */
-.ac-tabs {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  background: #110f0d;
-  padding: 3px;
-  border-radius: 6px;
-  border: 1px solid rgba(201, 154, 91, 0.16);
-  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.8);
-}
-
+/* 3D Raytraced Hardware Button Caps */
+.hw-btn,
+.ac-btn,
 .ac-tab-btn {
   appearance: none;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--ac-text-mid);
+  border: none;
+  background-color: transparent;
+  background-image: var(--cap-off, url('./assets/console/btn_off.webp'));
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 23px;
+  padding: 0 8px 0 16px;
+  color: #cfd5df;
   font-family: var(--ac-font);
-  font-size: 10px;
-  font-weight: 600;
+  font-size: 7.3px;
+  font-weight: 800;
   letter-spacing: 0.09em;
   text-transform: uppercase;
-  padding: 4px 10px;
-  border-radius: 4px;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.92);
+  white-space: nowrap;
+  position: relative;
   cursor: pointer;
-  transition: all 0.15s ease;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.55));
+  transition: color 0.12s ease, filter 0.12s ease;
 }
 
+.hw-btn:hover,
+.ac-btn:hover,
 .ac-tab-btn:hover {
-  color: var(--ac-text);
-  background: rgba(245, 158, 11, 0.08);
+  color: #ffffff;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.7)) brightness(1.06);
 }
 
+.hw-btn.lit,
+.ac-btn.lit {
+  background-image: var(--cap-lit, url('./assets/console/btn_lit.webp'));
+  color: #f2f6ff;
+  text-shadow: 0 0 6px rgba(45, 91, 255, 0.48), 0 1px 2px rgba(0, 0, 0, 0.95);
+}
+
+.hw-btn.active,
+.ac-btn.active,
 .ac-tab-btn.active {
-  color: #ffb84d;
-  background: linear-gradient(180deg, #2e261f 0%, #201a15 100%);
-  border-color: rgba(245, 158, 11, 0.45);
-  box-shadow: 0 0 10px rgba(245, 158, 11, 0.18), inset 0 1px 0 rgba(255, 224, 178, 0.15);
+  background-image: var(--cap-act, url('./assets/console/btn_active.webp'));
+  color: #f4f8ff;
+  text-shadow: 0 0 6px rgba(45, 91, 255, 0.52), 0 1px 2px rgba(0, 0, 0, 0.95);
+}
+
+.hw-btn.sm,
+.ac-btn.mini {
+  height: 20px;
+  padding: 0 6px 0 13px;
+  font-size: 6.9px;
+}
+
+.ac-btn.compact-op {
+  height: 19px;
+  padding: 0 6px;
+  background-image: none;
+  background-color: rgba(14, 18, 26, 0.88);
+  border: 1px solid rgba(185, 200, 225, 0.24);
+  border-radius: 2.5px;
+  font-size: 8px;
+  filter: none;
+}
+
+.ac-btn.compact-op:hover {
+  border-color: var(--console-accent-mid);
+  color: #ffffff;
+}
+
+.ac-btn.danger:hover {
+  color: #ff9c9c;
+  border-color: rgba(248, 113, 113, 0.7);
+}
+
+.hw-btn.morph {
+  height: 34px;
+  padding: 0 12px 0 20px;
+  font-size: 8px;
+  letter-spacing: 0.11em;
+  background-image: var(--cap-morph, url('./assets/console/morph_lit.webp'));
+  color: #f4f8ff;
+  text-shadow: 0 0 6px rgba(45, 91, 255, 0.52), 0 1px 2px rgba(0, 0, 0, 0.95);
+  flex-shrink: 0;
+}
+
+.tabs-well,
+.ac-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 3px;
+  background: rgba(5, 6, 8, 0.72);
+  border-radius: 3px;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.9), 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 .ac-header-tools {
@@ -259,130 +425,155 @@ body.console-mode #analogConsole {
   gap: 6px;
 }
 
+.hdr-metric {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.hdr-lbl {
+  font-size: 7px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: #aeb5c0;
+  text-transform: uppercase;
+  text-shadow: 0 1px 2px #000;
+}
+
+/* Recessed Glass Display Wells with #2D5BFF Ambient Metal Spill */
+.disp-well,
+.ac-scope-well,
 .ac-readout-pill {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(180deg, #040814 0%, #02040b 100%);
+  border-radius: 3px;
+  border-top: 1.5px solid #12151a;
+  border-left: 1.5px solid #171a20;
+  border-right: 1px solid rgba(195, 210, 235, 0.34);
+  border-bottom: 1.5px solid rgba(215, 228, 250, 0.44);
+  box-shadow:
+    inset 0 3px 9px rgba(0, 0, 0, 0.98),
+    inset 0 0 0 1px rgba(0, 0, 0, 0.95),
+    0 0 8px rgba(45, 91, 255, 0.12),
+    0 1px 2px rgba(0, 0, 0, 0.65);
   font-family: var(--ac-mono);
-  font-size: 10px;
-  color: var(--ac-amber-hi);
-  background: #0e0c0a;
-  border: 1px solid rgba(201, 154, 91, 0.22);
-  border-radius: 4px;
-  padding: 3px 7px;
-  letter-spacing: 0.04em;
-  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.85);
+  color: var(--console-accent-hot);
+}
+
+.disp-well::before,
+.ac-scope-well::before {
+  content: '';
+  position: absolute;
+  left: -8%;
+  right: -8%;
+  top: 0;
+  height: 42%;
+  background: linear-gradient(176deg, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0.015) 62%, transparent 68%);
+  pointer-events: none;
+  z-index: 3;
+}
+
+.disp-well.scope-glow,
+.ac-scope-well {
+  box-shadow:
+    inset 0 4px 12px rgba(0, 0, 0, 0.98),
+    inset 0 0 18px rgba(45, 91, 255, 0.15),
+    0 0 10px rgba(45, 91, 255, 0.16),
+    0 1px 2px rgba(0, 0, 0, 0.75);
+}
+
+.disp-well.ac-scope-accent {
+  box-shadow:
+    inset 0 4px 12px rgba(0, 0, 0, 0.98),
+    inset 0 0 18px color-mix(in srgb, var(--console-scope-accent) 18%, transparent),
+    0 0 10px color-mix(in srgb, var(--console-scope-accent) 20%, transparent),
+    0 1px 2px rgba(0, 0, 0, 0.75);
+}
+
+.ac-scope-well canvas,
+.disp-well canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.ac-readout-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 6px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
   white-space: nowrap;
+  text-shadow: 0 0 6px var(--console-accent);
 }
 
 .ac-readout-pill span {
-  color: var(--ac-text-dim);
+  color: #7e98d8;
   margin-right: 4px;
-  font-size: 9px;
+  font-size: 7.5px;
+  text-shadow: none;
 }
 
-/* Buttons and pills */
-.ac-btn {
-  appearance: none;
-  border: 1px solid rgba(201, 154, 91, 0.24);
-  background: linear-gradient(180deg, #2a241f 0%, #1d1915 100%);
-  color: var(--ac-text-mid);
-  font-family: var(--ac-font);
-  font-size: 9.5px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  padding: 4px 8px;
-  border-radius: 4px;
-  cursor: pointer;
-  transition: all 0.14s ease;
-  box-shadow: inset 0 1px 0 rgba(255, 228, 185, 0.08), 0 1px 2px rgba(0, 0, 0, 0.5);
-  white-space: nowrap;
+.seven-seg-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 3px;
+  line-height: 0;
 }
 
-.ac-btn:hover {
-  color: var(--ac-text);
-  border-color: rgba(245, 158, 11, 0.45);
-  background: linear-gradient(180deg, #332c25 0%, #231e19 100%);
-}
-
-.ac-btn.active {
-  color: #17120c;
-  border-color: #ffb84d;
-  background: linear-gradient(180deg, #ffb84d 0%, #e07d1f 100%);
-  box-shadow: 0 0 8px rgba(245, 158, 11, 0.35), inset 0 1px 0 rgba(255, 245, 220, 0.4);
-}
-
-.ac-btn.mini {
-  font-size: 8.5px;
-  padding: 2px 6px;
-}
-
-.ac-btn.danger:hover {
-  border-color: rgba(224, 82, 70, 0.7);
-  color: #ff9c94;
-}
-
-/* Power / Bypass LED Toggle Button */
-.ac-led-btn {
-  appearance: none;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  border: 1px solid rgba(201, 154, 91, 0.32);
-  background: radial-gradient(circle at 38% 35%, #3a332c, #171411 72%);
-  cursor: pointer;
-  padding: 0;
-  flex-shrink: 0;
-  transition: all 0.15s ease;
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.85);
-}
-
-.ac-led-btn.on {
-  border-color: #ffd080;
-  background: radial-gradient(circle at 38% 32%, #fff2c2 0%, #ffad33 45%, #c95a10 90%);
-  box-shadow: 0 0 8px rgba(255, 158, 30, 0.75), inset 0 1px 2px rgba(255, 255, 240, 0.65);
-}
-
-.ac-led-btn.teal.on {
-  border-color: #a7f3d0;
-  background: radial-gradient(circle at 38% 32%, #e6fffb 0%, #5eead4 45%, #149182 90%);
-  box-shadow: 0 0 8px rgba(94, 234, 212, 0.7);
-}
-
-/* Hardware Select Dropdowns */
+/* Recessed LCD Hardware Select Dropdowns */
 .ac-select {
   appearance: none;
   -webkit-appearance: none;
-  background:
-    linear-gradient(180deg, #161310 0%, #0e0c0a 100%);
-  color: var(--ac-amber-hi);
-  border: 1px solid rgba(201, 154, 91, 0.26);
-  border-radius: 4px;
-  padding: 2px 18px 2px 6px;
+  background: linear-gradient(180deg, #040814 0%, #02040b 100%);
+  color: #d8e6ff;
+  text-shadow: 0 0 7px rgba(45, 91, 255, 0.72);
+  border-top: 1.5px solid #12151a;
+  border-left: 1.5px solid #171a20;
+  border-right: 1px solid rgba(195, 210, 235, 0.34);
+  border-bottom: 1.5px solid rgba(215, 228, 250, 0.44);
+  border-radius: 3px;
+  padding: 2.5px 13px 2.5px 5px;
   font-family: var(--ac-mono);
-  font-size: 9.5px;
-  font-weight: 500;
+  font-size: 7.8px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
   cursor: pointer;
   outline: none;
-  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.85);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.96), 0 0 6px rgba(45, 91, 255, 0.10);
   background-image:
-    linear-gradient(45deg, transparent 50%, #c99a5b 50%),
-    linear-gradient(135deg, #c99a5b 50%, transparent 50%);
+    linear-gradient(45deg, transparent 50%, #5E8BFF 50%),
+    linear-gradient(135deg, #5E8BFF 50%, transparent 50%);
   background-position:
-    calc(100% - 9px) 50%,
-    calc(100% - 5px) 50%;
-  background-size: 4px 4px, 4px 4px;
+    calc(100% - 8px) 52%,
+    calc(100% - 4.5px) 52%;
+  background-size: 3.5px 3.5px, 3.5px 3.5px;
   background-repeat: no-repeat;
   max-width: 100%;
+  min-width: 0;
   text-overflow: ellipsis;
 }
 
 .ac-select:hover,
 .ac-select:focus {
-  border-color: rgba(245, 158, 11, 0.58);
+  border-color: rgba(94, 139, 255, 0.78);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.96), 0 0 8px rgba(45, 91, 255, 0.32);
+}
+
+.ac-select.focused-flt {
+  border-color: rgba(94, 139, 255, 0.85);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.96), 0 0 9px rgba(45, 91, 255, 0.36);
 }
 
 .ac-select option {
-  background: #1a1613;
-  color: var(--ac-text);
+  background: #080d1a;
+  color: #e6f0ff;
+  text-shadow: none;
 }
 
 /* Main Tab Workspace */
@@ -390,9 +581,10 @@ body.console-mode #analogConsole {
   flex: 1 1 auto;
   min-height: 0;
   overflow: hidden;
-  padding: 7px 9px 6px 9px;
+  padding: 6px 7px 6px;
   display: flex;
   flex-direction: column;
+  background: #060709;
 }
 
 .ac-tab-pane {
@@ -408,211 +600,531 @@ body.console-mode #analogConsole {
   gap: 6px;
 }
 
-/* Reusable Hardware Module Card */
+/* Dark Gunmetal Brushed Stainless Steel Plates */
+.steel-plate,
 .ac-card {
-  background: linear-gradient(180deg, #231f1b 0%, #191613 100%);
-  border: 1px solid var(--ac-border);
-  border-radius: 6px;
+  position: relative;
+  background-color: #383c43;
+  background-image: url('./assets/console/steel_plate_base.webp');
+  background-size: 100% 100%;
+  border-radius: 3px;
   box-shadow:
-    inset 0 1px 0 rgba(255, 232, 198, 0.07),
-    0 3px 10px rgba(0, 0, 0, 0.45);
+    inset 0 1px 0 rgba(225, 235, 250, 0.34),
+    inset 1px 0 0 rgba(210, 220, 235, 0.20),
+    inset -1px 0 0 rgba(8, 10, 13, 0.85),
+    inset 0 -1.5px 0 rgba(6, 8, 11, 0.92),
+    0 4px 12px rgba(0, 0, 0, 0.92);
   display: flex;
   flex-direction: column;
+  overflow: hidden;
   min-width: 0;
   min-height: 0;
-  overflow: hidden;
 }
 
-.ac-card.dimmed > .ac-card-body {
-  opacity: 0.48;
-  transition: opacity 0.18s ease;
-}
-
-.ac-card-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 7px;
-  background: linear-gradient(180deg, #2b2520 0%, #201c18 100%);
-  border-bottom: 1px solid rgba(201, 154, 91, 0.14);
-  min-height: 26px;
-}
-
-.ac-card-title {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
+/* Crisp Laser-Etched Silver-White Typography */
+.engraved {
+  color: #d4dae4;
+  font-weight: 800;
   text-transform: uppercase;
-  color: var(--ac-brass);
+  text-shadow: 0 -1px 1px rgba(0, 0, 0, 0.88), 0 1px 0 rgba(255, 255, 255, 0.10);
+  letter-spacing: 0.10em;
   white-space: nowrap;
 }
 
+.engraved-sub {
+  color: #9ba3b0;
+  font-weight: 800;
+  text-transform: uppercase;
+  text-shadow: 0 -1px 1px rgba(0, 0, 0, 0.85);
+  letter-spacing: 0.09em;
+  white-space: nowrap;
+}
+
+/* Machined Metal Badge Pills in Section Headers */
+.zone-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 6px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #5c626c 0%, #3d424a 100%);
+  border-top: 1px solid rgba(255, 255, 255, 0.38);
+  border-bottom: 1px solid #14161a;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.85), inset 0 0 0 0.5px rgba(0, 0, 0, 0.5);
+  font-size: 7.6px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  color: #eef2f8;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.85);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.zone-pill.sm {
+  font-size: 6.7px;
+  padding: 1.5px 4.5px;
+  letter-spacing: 0.10em;
+  color: #d8dee8;
+}
+
+.zone-pill.interactive {
+  cursor: pointer;
+}
+
+.zone-pill.interactive.active {
+  background: linear-gradient(180deg, #3f6bff 0%, #2145cc 100%);
+  border-top-color: rgba(210, 228, 255, 0.65);
+  color: #ffffff;
+  box-shadow: 0 0 8px rgba(45, 91, 255, 0.55), 0 1px 3px rgba(0, 0, 0, 0.85);
+}
+
+.q-hd,
+.ac-card-head {
+  height: 25px;
+  flex: 0 0 25px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 15px;
+}
+
+.ac-card-head {
+  padding: 0 10px;
+  background: rgba(8, 10, 14, 0.34);
+  border-bottom: 1px solid rgba(220, 230, 245, 0.14);
+}
+
+.q-title,
+.ac-card-title {
+  font-size: 7.9px;
+  font-weight: 800;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: #cfd5df;
+  text-shadow: 0 -1px 1px rgba(0, 0, 0, 0.9);
+  white-space: nowrap;
+}
+
+.q-groove {
+  flex: 1;
+  height: 2px;
+  min-width: 8px;
+  background: rgba(8, 10, 13, 0.78);
+  border-bottom: 1px solid rgba(220, 230, 245, 0.22);
+}
+
+.q-bd,
 .ac-card-body {
   flex: 1 1 auto;
-  padding: 5px 6px;
+  padding: 3px 10px 7px;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  justify-content: space-between;
+  gap: 4px;
   min-height: 0;
 }
 
-/* Recessed canvas well for the scopes */
-.ac-scope-well {
-  position: relative;
-  min-height: 48px;
-  width: 100%;
-  background: radial-gradient(ellipse at center, #17120d 0%, #0b0907 100%);
-  border: 1px solid rgba(201, 154, 91, 0.22);
-  border-radius: 4px;
-  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.92), 0 1px 0 rgba(255, 224, 178, 0.05);
-  overflow: hidden;
+/* Direction C Locked 3-Column SYNTH Grid */
+.tri-grid {
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-columns: 378px minmax(0, 1fr) 378px;
+  gap: 6px;
+  min-height: 0;
 }
 
-.ac-scope-well canvas {
-  position: absolute;
-  inset: 0;
-  display: block;
-  width: 100%;
-  height: 100%;
+.wing-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  min-width: 0;
 }
 
-/* SVG rotary knobs */
+/* Oscillator Voice Ribbons */
+.v-ribbon {
+  display: grid;
+  grid-template-columns: 22px 39px 96px minmax(0, 1fr);
+  gap: 5px;
+  align-items: center;
+  padding: 2.5px 5px;
+  border-radius: 3px;
+  background: rgba(8, 10, 14, 0.30);
+  border: 1px solid transparent;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.68), 0 1px 0 rgba(220, 230, 245, 0.15);
+  cursor: pointer;
+}
+
+.v-ribbon.sel {
+  background: rgba(14, 22, 42, 0.40);
+  border-color: rgba(75, 120, 255, 0.55);
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.72), 0 0 10px rgba(45, 91, 255, 0.22);
+}
+
+.v-ribbon.off .v-osc-lbl,
+.v-ribbon.off .ac-select,
+.v-ribbon.off .disp-well {
+  opacity: 0.65;
+}
+
+.v-milled {
+  padding: 4px 6px 4px;
+  border-radius: 3px;
+  background: rgba(8, 10, 14, 0.28);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.62), 0 1px 0 rgba(220, 230, 245, 0.16);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.v-pitch-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px;
+}
+
+.v-pitch-pills {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+}
+
+.v-warp-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 6px;
+  border-top: 1px solid rgba(0, 0, 0, 0.55);
+  box-shadow: inset 0 1px 0 rgba(220, 230, 245, 0.14);
+  padding-top: 3px;
+}
+
+.v-warp-cell {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+
+/* 3D Toggle Switch & Legacy LED Power Button */
+.hw-toggle-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+
+.ac-toggle-3d {
+  appearance: none;
+  border: none;
+  width: 21px;
+  height: 26px;
+  padding: 0;
+  background-color: transparent;
+  background-image: url('./assets/console/toggle_off.webp');
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  cursor: pointer;
+  flex-shrink: 0;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.65));
+}
+
+.ac-toggle-3d.on {
+  background-image: url('./assets/console/toggle_on.webp');
+}
+
+.ac-led-btn {
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 1px solid rgba(185, 200, 225, 0.34);
+  background: radial-gradient(circle at 38% 35%, #2e3440, #0e1117 74%);
+  cursor: pointer;
+  padding: 0;
+  flex-shrink: 0;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.9);
+}
+
+.ac-led-btn.on {
+  border-color: #9dc0ff;
+  background: radial-gradient(circle at 38% 32%, #f0f6ff 0%, #4d79ff 46%, #1838b8 92%);
+  box-shadow: 0 0 8px rgba(45, 91, 255, 0.85), inset 0 1px 2px rgba(255, 255, 255, 0.7);
+}
+
+/* 3D Blender Spun-Cap Knob + Etched Panel Ticks + 7-Seg Readout */
 .ac-knob-wrap {
   display: inline-flex;
   flex-direction: column;
   align-items: center;
-  gap: 1px;
-  min-width: 36px;
+  gap: 1.5px;
+  position: relative;
   cursor: ns-resize;
   touch-action: none;
+  min-width: 0;
 }
 
-.ac-knob-svg {
-  display: block;
-  max-width: 100%;
+.rk-dial {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.rk-ticks-svg {
+  position: absolute;
+  inset: 0;
   overflow: visible;
-  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.65));
+  z-index: 1;
+  pointer-events: none;
 }
 
-.ac-knob-wrap:hover .ac-knob-cap {
-  stroke: rgba(255, 196, 110, 0.55);
+.ac-knob-sprite {
+  position: relative;
+  z-index: 2;
+  background-image: url('./assets/console/small_knob_atlas64.webp');
+  background-repeat: no-repeat;
+  background-size: 800% 800%;
+  background-position: 0% 0%;
+  pointer-events: none;
 }
 
-.ac-knob-wrap.dragging .ac-knob-cap {
-  stroke: #ffb84d;
+.ac-knob-wrap.hero .ac-knob-sprite {
+  background-image: url('./assets/console/hero_knob_atlas64.webp');
+}
+
+.rk-mod-svg {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  z-index: 3;
+  pointer-events: none;
 }
 
 .ac-knob-label {
-  font-size: 8px;
-  font-weight: 600;
-  letter-spacing: 0.07em;
+  font-size: 6.8px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--ac-text-dim);
-  line-height: 1.05;
+  color: #cfd5df;
+  text-shadow: 0 -1px 1px rgba(0, 0, 0, 0.92);
+  line-height: 1.1;
   text-align: center;
+  white-space: nowrap;
+}
+
+.ac-knob-wrap.hero .ac-knob-label {
+  font-size: 7.8px;
+  letter-spacing: 0.11em;
+  margin-top: 1px;
+  color: #e2e7f0;
+}
+
+.rk-trait {
+  font-size: 6.1px;
+  font-weight: 700;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: #939ca9;
+  text-shadow: 0 -1px 1px rgba(0, 0, 0, 0.9);
+  line-height: 1;
   white-space: nowrap;
 }
 
 .ac-knob-val {
   font-family: var(--ac-mono);
-  font-size: 8.5px;
-  color: var(--ac-text-mid);
+  font-size: 8px;
+  font-weight: 700;
+  color: var(--console-accent-hot);
+  text-shadow: 0 0 5px var(--console-accent);
   line-height: 1.05;
   text-align: center;
   white-space: nowrap;
 }
 
-.ac-knob-wrap.dragging .ac-knob-val,
-.ac-knob-wrap:hover .ac-knob-val {
-  color: var(--ac-amber-hi);
-}
-
-/* Draggable Digital Pitch Pill (OCT / SEMI / FINE / CRS) */
+/* Draggable Digital Pitch Pill (OCT / SEMI / FINE / CRS / SUB OCT) */
 .ac-num-pill {
-  display: flex;
-  flex-direction: column;
+  display: inline-flex;
   align-items: center;
-  background: #0f0d0b;
-  border: 1px solid rgba(201, 154, 91, 0.2);
-  border-radius: 3px;
-  padding: 2px 3px;
+  gap: 2.5px;
   cursor: ns-resize;
   touch-action: none;
-  flex: 1 1 0;
-  min-width: 0;
 }
 
-.ac-num-pill:hover,
-.ac-num-pill.dragging {
-  border-color: var(--ac-amber);
+.ac-num-pill.dragging .disp-well,
+.ac-num-pill:hover .disp-well {
+  border-color: rgba(94, 139, 255, 0.82);
+  box-shadow: inset 0 2px 6px #000, 0 0 8px rgba(45, 91, 255, 0.42);
 }
 
-.ac-num-pill-lbl {
-  font-size: 7.5px;
-  letter-spacing: 0.08em;
-  color: var(--ac-text-dim);
-  text-transform: uppercase;
-}
-
-.ac-num-pill-val {
-  font-family: var(--ac-mono);
-  font-size: 9.5px;
-  font-weight: 600;
-  color: var(--ac-amber-hi);
-}
-
-/* Floating Live Value Tooltip during drag */
-#acTooltip {
-  position: fixed;
-  z-index: 120;
-  pointer-events: none;
-  opacity: 0;
-  transform: translate(-50%, -100%);
-  background: rgba(16, 13, 10, 0.96);
-  border: 1px solid rgba(245, 158, 11, 0.65);
-  border-radius: 4px;
-  padding: 3px 8px;
-  font-family: var(--ac-mono);
-  font-size: 10.5px;
-  font-weight: 600;
-  color: #ffd080;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.8);
-  white-space: nowrap;
-  transition: opacity 0.08s ease;
-}
-
-#acTooltip.show {
-  opacity: 1;
-}
-
-/* Tab 1, OSC (three-oscillator layout) */
-.ac-osc-top {
-  display: grid;
-  grid-template-columns: 78px minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) 80px 206px;
-  gap: 6px;
-  flex: 0 0 264px;
-  min-height: 0;
-}
-
-.ac-strip-col {
-  display: flex;
-  flex-direction: column;
+/* Center Specimen Porthole Plate (+15% Larger Porthole + Whisper + 8 Macros) */
+.center-plate {
+  padding: 6px 8px 6px;
   align-items: center;
   justify-content: space-between;
-  gap: 4px;
-  padding: 4px 4px;
 }
 
-.ac-osc-scope {
-  height: 54px;
-  flex: 0 0 54px;
-}
-
-.ac-pitch-row {
+.center-hd {
+  width: 100%;
   display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  flex: 0 0 18px;
+}
+
+.porthole-stage {
+  width: 288px;
+  height: 288px;
+  flex: 0 0 288px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.porthole-aperture {
+  width: 200px;
+  height: 200px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 50%, #050812 0%, #020306 100%);
+  box-shadow: inset 0 4px 16px rgba(0, 0, 0, 0.98);
+}
+
+.c-whisper {
+  width: 100%;
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  flex: 0 0 34px;
+}
+
+.cw-lcd {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  padding: 3px 7px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+}
+
+.cw-form {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  width: 100%;
+}
+
+.cw-prompt-glyph {
+  color: var(--console-accent-mid);
+  font-weight: 800;
+  font-size: 8.5px;
+  flex-shrink: 0;
+}
+
+.cw-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--console-accent-hot);
+  text-shadow: 0 0 6px var(--console-accent);
+  font-family: var(--ac-mono);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.cw-input::placeholder {
+  color: rgba(190, 214, 255, 0.68);
+}
+
+.cw-echo {
+  color: #7fa2ff;
+  font-size: 6.7px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.macro-milled {
+  width: 100%;
+  padding: 4px 5px 4px;
+  border-radius: 3px;
+  background: rgba(8, 10, 14, 0.28);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.62), 0 1px 0 rgba(220, 230, 245, 0.16);
+  display: flex;
+  flex-direction: column;
   gap: 3px;
 }
 
+.ac-macro-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 3px 2px;
+  justify-items: center;
+  align-items: start;
+}
+
+.ac-macro-grid .ac-knob-label {
+  max-width: 66px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 14 Modulator 3D Blender Keycaps (E1..E4, L1..L10) */
+.mod-caps-grid {
+  display: grid;
+  grid-template-columns: repeat(14, minmax(0, 1fr));
+  gap: 2px;
+  width: 100%;
+  padding: 2.5px 3px;
+  background: rgba(6, 8, 11, 0.54);
+  border-radius: 3px;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.84), 0 1px 0 rgba(220, 230, 245, 0.16);
+}
+
+.mod-cap-3d {
+  appearance: none;
+  border: none;
+  height: 22px;
+  padding: 0 0 3px 0;
+  background-color: transparent;
+  background-image: url('./assets/console/mod_off.webp');
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  font-family: var(--ac-font);
+  font-size: 6.4px;
+  font-weight: 800;
+  color: #c8cfd9;
+  line-height: 1;
+  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.95);
+  cursor: pointer;
+  touch-action: none;
+}
+
+.mod-cap-3d:hover {
+  color: #ffffff;
+}
+
+.mod-cap-3d.active {
+  background-image: url('./assets/console/mod_lit.webp');
+  color: #ffffff;
+  text-shadow: 0 0 5px var(--console-accent), 0 1px 1px #000;
+}
+
+.k-row,
 .ac-knob-row {
   display: flex;
   flex-direction: row;
@@ -620,335 +1132,185 @@ body.console-mode #analogConsole {
   justify-content: space-around;
   gap: 2px;
   flex-wrap: nowrap;
-}
-
-.ac-osc-knob-grid {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 2px;
-  align-items: center;
-  justify-items: center;
   width: 100%;
 }
 
-.ac-osc-knob-grid .ac-knob-wrap {
-  min-width: 0 !important;
-  width: 100%;
-}
-
-.ac-analog-grid {
+/* Bottom Steel Plate (locked 60px) */
+.foot-plate {
+  height: 60px;
+  flex: 0 0 60px;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 4px;
+  grid-template-columns: 362px minmax(0, 1fr);
+  gap: 8px;
+  padding: 4px 12px;
   align-items: center;
-  justify-items: center;
-  width: 100%;
 }
 
-.ac-analog-grid .ac-knob-wrap {
-  min-width: 0 !important;
-  width: 100%;
-}
-
-.ac-warp-strip {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding-top: 3px;
-  border-top: 1px solid rgba(201, 154, 91, 0.12);
-}
-
-.ac-warp-row {
-  display: grid;
-  grid-template-columns: 18px minmax(0, 1fr) minmax(0, 0.85fr) 34px;
-  align-items: center;
-  gap: 3px;
-}
-
-.ac-warp-tag {
-  font-family: var(--ac-mono);
-  font-size: 8.5px;
-  font-weight: 700;
-  color: var(--ac-brass);
-}
-
-/* Filter Dual-Tab Card */
-.ac-flt-tabs {
+.foot-left {
   display: flex;
   align-items: center;
-  gap: 3px;
-  flex: 1;
-}
-
-.ac-flt-tab {
-  appearance: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  border: 1px solid rgba(201, 154, 91, 0.2);
-  background: #14110f;
-  color: var(--ac-text-dim);
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  padding: 2px 6px;
-  border-radius: 3px;
-  cursor: pointer;
-}
-
-.ac-flt-tab.active {
-  color: var(--ac-amber-hi);
-  border-color: rgba(245, 158, 11, 0.55);
-  background: #272019;
-}
-
-.ac-flt-scope {
-  height: 58px;
-  flex: 0 0 58px;
-}
-
-.ac-flt-knobs {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 3px 2px;
-  justify-items: center;
-}
-
-/* Middle Deck: Macros + Env 1-4 + LFO 1-10 */
-.ac-osc-mid {
-  display: grid;
-  grid-template-columns: 238px minmax(0, 0.95fr) minmax(0, 1.15fr);
-  gap: 6px;
-  flex: 1 1 168px;
-  min-height: 0;
-}
-
-.ac-macro-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  grid-template-rows: repeat(2, 1fr);
-  gap: 3px 2px;
-  align-items: center;
-  justify-items: center;
-  height: 100%;
-}
-
-/* Macro names are the patch's, so a long one is cut to its column with an ellipsis; the full name is in the title. */
-.ac-macro-grid .ac-knob-label {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.ac-subtabs {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  flex-wrap: nowrap;
-  overflow: hidden;
-}
-
-.ac-subtab {
-  appearance: none;
-  border: 1px solid rgba(201, 154, 91, 0.18);
-  background: #13100e;
-  color: var(--ac-text-dim);
-  font-family: var(--ac-mono);
-  font-size: 8.5px;
-  font-weight: 600;
-  padding: 2px 5px;
-  border-radius: 3px;
-  cursor: pointer;
-}
-
-.ac-subtab:hover {
-  color: var(--ac-text);
-}
-
-.ac-subtab.active {
-  color: #16110c;
-  background: var(--ac-amber);
-  border-color: var(--ac-amber-hi);
-}
-
-.ac-mod-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: minmax(52px, 1fr) auto;
-  gap: 4px;
-  height: 100%;
-}
-
-/* Bottom row: analog, voice/arp/key, keyboard */
-.ac-osc-footer {
-  display: grid;
-  grid-template-columns: 204px 264px minmax(0, 1fr);
-  gap: 6px;
-  flex: 0 0 98px;
-  min-height: 0;
-}
-
-.ac-analog-strip {
-  border-color: rgba(232, 111, 44, 0.32);
-  background: linear-gradient(180deg, #271e17 0%, #191410 100%);
-}
-
-.ac-analog-strip .ac-card-title {
-  color: #ff9c4a;
-}
-
-.ac-quick-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 4px 6px;
-  align-items: center;
-  height: 100%;
-}
-
-.ac-mini-field {
-  display: flex;
-  align-items: center;
+  justify-content: space-between;
   gap: 4px;
   min-width: 0;
 }
 
-.ac-mini-field label {
-  font-size: 8px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: var(--ac-text-dim);
-  text-transform: uppercase;
-  flex-shrink: 0;
-}
-
-/* Two-octave keyboard */
-.ac-piano-card {
-  padding: 4px 6px;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.ac-piano-bar {
+.cf-key-surround {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 6px;
+  padding: 4px 7px;
+  border-radius: 3px;
+  border-top: 2px solid #050608;
+  border-left: 2px solid #07080b;
+  border-right: 1px solid rgba(215, 225, 240, 0.28);
+  border-bottom: 1.5px solid rgba(225, 235, 250, 0.34);
+  box-shadow: inset 0 2px 7px rgba(0, 0, 0, 0.95);
+  min-width: 0;
 }
 
 .ac-piano-keys {
   position: relative;
+  height: 38px;
   flex: 1 1 auto;
   display: flex;
-  height: 60px;
-  background: #0d0b09;
-  border: 1px solid rgba(201, 154, 91, 0.24);
-  border-radius: 4px;
-  padding: 2px;
+  background: #040507;
+  border: 1px solid #000;
+  border-radius: 2px;
+  padding: 1.5px;
   overflow: hidden;
+  box-shadow: inset 0 2px 6px #000;
   user-select: none;
 }
 
 .ac-key-white {
   position: relative;
   flex: 1 1 0;
-  background: linear-gradient(180deg, #ede5d5 0%, #dfd4be 78%, #c9bba1 100%);
-  border: 1px solid #3c342b;
-  border-radius: 0 0 3px 3px;
+  background: linear-gradient(180deg, #b8bec7 0%, #969ca6 78%, #767c86 100%);
+  border-right: 1px solid #1e2126;
+  border-bottom: 2.5px solid #4a4f57;
+  border-radius: 0 0 2px 2px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
   cursor: pointer;
   z-index: 1;
   display: flex;
-  align-items: flex-end;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
   padding-bottom: 2px;
   font-family: var(--ac-mono);
-  font-size: 7.5px;
-  color: #6b5d4d;
-  transition: background 0.06s ease;
+  font-size: 6.4px;
+  font-weight: 800;
+  color: #16181d;
+}
+
+.ac-key-white .k-led {
+  width: 7px;
+  height: 2.5px;
+  margin-bottom: 2.5px;
+  background: #434850;
+  border-radius: 1px;
 }
 
 .ac-key-white:hover {
-  background: linear-gradient(180deg, #f8f1e4 0%, #ebe0ca 100%);
+  background: linear-gradient(180deg, #cad0d9 0%, #a5abb5 80%, #838994 100%);
+}
+
+.ac-key-white.in-scale .k-led {
+  background: rgba(75, 125, 255, 0.65);
+  box-shadow: 0 0 4px rgba(45, 91, 255, 0.45);
 }
 
 .ac-key-white.pressed {
-  background: linear-gradient(180deg, #ffb84d 0%, #d97719 100%);
-  color: #1c1208;
-  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.35);
+  background: linear-gradient(180deg, #c6d8ff 0%, #8eb0ff 72%, #5c88ff 100%);
+  border-bottom-color: #2c54cc;
+  box-shadow: inset 0 0 10px rgba(45, 91, 255, 0.65), 0 0 10px rgba(45, 91, 255, 0.45);
+  color: #091126;
+}
+
+.ac-key-white.pressed .k-led {
+  background: #ffffff;
+  box-shadow: 0 0 6px var(--console-accent), 0 0 10px var(--console-accent);
 }
 
 .ac-key-black {
   position: absolute;
-  top: 2px;
-  height: 60%;
-  background: linear-gradient(180deg, #2d2823 0%, #141210 75%, #090807 100%);
-  border: 1px solid #080706;
-  border-radius: 0 0 3px 3px;
+  top: 1px;
+  height: 58%;
+  background: linear-gradient(180deg, #32363d 0%, #17191e 72%, #0a0c0f 100%);
+  border: 1px solid #040507;
+  border-radius: 0 0 2px 2px;
   z-index: 3;
   cursor: pointer;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 224, 178, 0.14);
+  box-shadow: 2px 4px 5px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.26);
 }
 
 .ac-key-black:hover {
-  background: linear-gradient(180deg, #3c352e 0%, #1d1a17 100%);
+  background: linear-gradient(180deg, #40454e 0%, #22252c 75%, #111419 100%);
 }
 
 .ac-key-black.pressed {
-  background: linear-gradient(180deg, #f59e0b 0%, #a64b0a 100%);
-  box-shadow: 0 0 8px rgba(245, 158, 11, 0.65);
+  background: linear-gradient(180deg, #6e96ff 0%, #2D5BFF 72%, #19369e 100%);
+  box-shadow: 0 0 10px rgba(45, 91, 255, 0.85);
 }
 
-/* Tab 2, MIX */
+/* Tab 2: LEVELS (12-Channel Stainless Mixer) */
 .ac-mix-grid {
   display: grid;
   grid-template-columns: repeat(12, minmax(0, 1fr));
-  gap: 6px;
+  gap: 5px;
   flex: 1 1 auto;
   min-height: 0;
 }
 
 .ac-channel-strip {
-  background: linear-gradient(180deg, #231e1a 0%, #161310 100%);
-  border: 1px solid var(--ac-border);
-  border-radius: 6px;
-  padding: 7px 5px;
+  background-color: #343840;
+  background-image: url('./assets/console/steel_plate_base.webp');
+  background-size: cover;
+  border-radius: 3px;
+  padding: 7px 4px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  box-shadow: inset 0 1px 0 rgba(255, 232, 198, 0.06);
+  gap: 5px;
+  box-shadow:
+    inset 0 1px 0 rgba(225, 235, 250, 0.30),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.88),
+    0 3px 10px rgba(0, 0, 0, 0.78);
+  min-width: 0;
 }
 
 .ac-channel-strip.master {
-  border-color: rgba(245, 158, 11, 0.42);
-  background: linear-gradient(180deg, #2b221a 0%, #18130e 100%);
-}
-
-.ac-channel-strip.bus {
-  border-color: rgba(94, 234, 212, 0.24);
+  box-shadow:
+    inset 0 0 0 1px rgba(75, 125, 255, 0.55),
+    inset 0 1px 0 rgba(225, 235, 250, 0.35),
+    0 0 14px rgba(45, 91, 255, 0.18);
 }
 
 .ac-ch-name {
-  font-size: 9.5px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.10em;
   text-transform: uppercase;
-  color: var(--ac-brass);
+  color: #dce2ec;
+  text-shadow: 0 -1px 1px rgba(0, 0, 0, 0.9);
   text-align: center;
 }
 
 .ac-fader-track {
   position: relative;
-  width: 28px;
-  flex: 1 1 180px;
-  min-height: 140px;
-  background: #0d0b09;
-  border: 1px solid rgba(201, 154, 91, 0.2);
-  border-radius: 4px;
+  width: 26px;
+  flex: 1 1 160px;
+  min-height: 120px;
+  background: #050811;
+  border-top: 1.5px solid #101319;
+  border-left: 1.5px solid #141820;
+  border-right: 1px solid rgba(195, 210, 235, 0.28);
+  border-bottom: 1px solid rgba(215, 228, 250, 0.36);
+  border-radius: 3px;
   cursor: ns-resize;
   touch-action: none;
-  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.9);
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.96);
 }
 
 .ac-fader-slot {
@@ -958,7 +1320,7 @@ body.console-mode #analogConsole {
   bottom: 10px;
   width: 3px;
   transform: translateX(-50%);
-  background: #040302;
+  background: #020306;
   border-radius: 2px;
 }
 
@@ -968,21 +1330,21 @@ body.console-mode #analogConsole {
   bottom: 10px;
   width: 3px;
   transform: translateX(-50%);
-  background: linear-gradient(180deg, #ffb84d 0%, #e06d1f 100%);
+  background: linear-gradient(180deg, #dce8ff 0%, #5E8BFF 35%, #2D5BFF 100%);
   border-radius: 2px;
-  box-shadow: 0 0 6px rgba(245, 158, 11, 0.45);
+  box-shadow: 0 0 8px rgba(45, 91, 255, 0.78);
 }
 
 .ac-fader-cap {
   position: absolute;
   left: 2px;
   right: 2px;
-  height: 16px;
+  height: 15px;
   transform: translateY(50%);
-  background: linear-gradient(180deg, #54493e 0%, #2a241f 48%, #1e1915 52%, #3d342c 100%);
-  border: 1px solid rgba(214, 175, 130, 0.45);
+  background: linear-gradient(180deg, #7c838f 0%, #444952 46%, #23272e 54%, #565c67 100%);
+  border: 1px solid rgba(220, 230, 245, 0.5);
   border-radius: 2px;
-  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.85);
+  box-shadow: 0 3px 6px rgba(0, 0, 0, 0.9);
 }
 
 .ac-fader-cap::after {
@@ -993,70 +1355,52 @@ body.console-mode #analogConsole {
   top: 50%;
   height: 2px;
   margin-top: -1px;
-  background: var(--ac-amber-hi);
+  background: #e8f1ff;
+  box-shadow: 0 0 5px var(--console-accent);
 }
 
 .ac-vu-pair {
   display: flex;
-  gap: 3px;
+  gap: 2.5px;
   height: 100%;
-  width: 14px;
+  width: 13px;
   align-items: flex-end;
   padding: 4px 2px;
-  background: #0b0907;
-  border: 1px solid rgba(201, 154, 91, 0.16);
+  background: #040710;
+  border: 1px solid rgba(195, 210, 235, 0.24);
   border-radius: 3px;
 }
 
 .ac-vu-bar {
   flex: 1;
-  background: linear-gradient(180deg, #ef4444 0%, #f59e0b 28%, #eab308 55%, #4ade80 100%);
+  background: linear-gradient(180deg, #f87171 0%, #93b4ff 26%, #2D5BFF 100%);
+  box-shadow: 0 0 6px rgba(45, 91, 255, 0.65);
   border-radius: 1px;
   height: 4%;
   transition: height 0.05s linear;
 }
 
-/* Tab 3, FX rack (buses, stacked modules, splitters) */
+/* Tab 3: RACK (Buses, Stacked Modules, Splitters) */
 .ac-fx-topbar {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex: 0 0 32px;
+  flex: 0 0 30px;
 }
 
 .ac-bus-tabs {
   display: inline-flex;
   gap: 3px;
-  background: #100e0c;
-  padding: 3px;
-  border-radius: 5px;
-  border: 1px solid rgba(201, 154, 91, 0.2);
-}
-
-.ac-bus-tab {
-  appearance: none;
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--ac-text-mid);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  padding: 4px 12px;
+  background: rgba(5, 6, 8, 0.72);
+  padding: 2px 3px;
   border-radius: 3px;
-  cursor: pointer;
-}
-
-.ac-bus-tab.active {
-  color: #16110c;
-  background: linear-gradient(180deg, #ffb84d 0%, #e07d1f 100%);
-  box-shadow: 0 0 8px rgba(245, 158, 11, 0.32);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.9);
 }
 
 .ac-fx-layout {
   display: grid;
-  grid-template-columns: 224px minmax(0, 1fr);
-  gap: 8px;
+  grid-template-columns: 228px minmax(0, 1fr);
+  gap: 7px;
   flex: 1 1 auto;
   min-height: 0;
 }
@@ -1065,12 +1409,14 @@ body.console-mode #analogConsole {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  background: linear-gradient(180deg, #1d1916 0%, #14110f 100%);
-  border: 1px solid var(--ac-border);
-  border-radius: 6px;
+  background-color: #2c3037;
+  background-image: url('./assets/console/steel_plate_base.webp');
+  background-size: cover;
+  border-radius: 3px;
   padding: 7px;
   min-height: 0;
   overflow: hidden;
+  box-shadow: inset 0 1px 0 rgba(225, 235, 250, 0.28), 0 4px 12px rgba(0, 0, 0, 0.85);
 }
 
 .ac-fx-add-row {
@@ -1091,30 +1437,29 @@ body.console-mode #analogConsole {
 .ac-fx-chain-item {
   display: flex;
   align-items: center;
-  gap: 5px;
-  padding: 5px 6px;
-  background: linear-gradient(180deg, #27221d 0%, #1d1915 100%);
-  border: 1px solid rgba(201, 154, 91, 0.18);
-  border-radius: 4px;
+  gap: 4px;
+  padding: 4px 6px;
+  background: rgba(8, 11, 16, 0.68);
+  border: 1px solid rgba(190, 205, 230, 0.20);
+  border-radius: 3px;
   cursor: pointer;
-  transition: border-color 0.14s ease;
 }
 
 .ac-fx-chain-item:hover,
 .ac-fx-chain-item.selected {
-  border-color: rgba(245, 158, 11, 0.55);
+  border-color: rgba(94, 139, 255, 0.72);
+  background: rgba(16, 26, 52, 0.62);
 }
 
 .ac-fx-chain-item.band-child {
-  margin-left: 14px;
-  border-left: 2px solid var(--ac-teal);
-  background: linear-gradient(180deg, #211f1b 0%, #171512 100%);
+  margin-left: 12px;
+  border-left: 2px solid var(--console-accent-mid);
 }
 
 .ac-fx-chain-name {
   flex: 1;
-  font-size: 10px;
-  font-weight: 600;
+  font-size: 9.5px;
+  font-weight: 700;
   color: var(--ac-text);
   white-space: nowrap;
   overflow: hidden;
@@ -1123,21 +1468,21 @@ body.console-mode #analogConsole {
 
 .ac-band-tag {
   font-family: var(--ac-mono);
-  font-size: 8px;
-  font-weight: 700;
+  font-size: 7.5px;
+  font-weight: 800;
   letter-spacing: 0.06em;
   padding: 1px 4px;
-  border-radius: 3px;
-  background: rgba(94, 234, 212, 0.14);
-  color: var(--ac-teal);
-  border: 1px solid rgba(94, 234, 212, 0.34);
+  border-radius: 2px;
+  background: rgba(45, 91, 255, 0.20);
+  color: #b8d0ff;
+  border: 1px solid rgba(94, 139, 255, 0.48);
   text-transform: uppercase;
 }
 
 .ac-splitter-bands {
   margin-left: 10px;
   padding-left: 6px;
-  border-left: 1px dashed rgba(94, 234, 212, 0.35);
+  border-left: 1px dashed rgba(94, 139, 255, 0.45);
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -1152,37 +1497,38 @@ body.console-mode #analogConsole {
 
 .ac-band-add-lbl {
   font-family: var(--ac-mono);
-  font-size: 8.5px;
+  font-size: 8px;
   font-weight: 700;
-  color: var(--ac-teal);
-  min-width: 44px;
+  color: #9ec0ff;
+  min-width: 42px;
 }
 
 .ac-fx-rack-deck {
   display: flex;
   flex-direction: row;
-  gap: 8px;
+  gap: 7px;
   overflow-x: auto;
   overflow-y: hidden;
-  padding: 2px 2px 6px 2px;
+  padding: 1px 2px 5px;
   align-items: stretch;
   min-height: 0;
 }
 
 .ac-fx-card {
   flex: 0 0 256px;
-  background: linear-gradient(180deg, #241f1b 0%, #171411 100%);
-  border: 1px solid rgba(201, 154, 91, 0.24);
-  border-radius: 7px;
+  background-color: #343840;
+  background-image: url('./assets/console/steel_plate_base.webp');
+  background-size: cover;
+  border-radius: 3px;
   display: flex;
   flex-direction: column;
-  box-shadow: inset 0 1px 0 rgba(255, 230, 190, 0.08), 0 4px 14px rgba(0, 0, 0, 0.5);
+  box-shadow: inset 0 1px 0 rgba(225, 235, 250, 0.32), 0 4px 12px rgba(0, 0, 0, 0.85);
   overflow: hidden;
 }
 
 .ac-fx-card.splitter {
   flex: 0 0 232px;
-  border-color: rgba(94, 234, 212, 0.36);
+  box-shadow: inset 0 0 0 1px rgba(94, 139, 255, 0.45), inset 0 1px 0 rgba(225, 235, 250, 0.32);
 }
 
 .ac-fx-card.bypassed {
@@ -1191,22 +1537,22 @@ body.console-mode #analogConsole {
 
 .ac-fx-card-body {
   flex: 1 1 auto;
-  padding: 8px;
+  padding: 7px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
   overflow-y: auto;
 }
 
 .ac-fx-graph {
-  height: 76px;
-  flex: 0 0 76px;
+  height: 74px;
+  flex: 0 0 74px;
 }
 
 .ac-fx-params-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 8px 4px;
+  gap: 6px 3px;
   justify-items: center;
   align-items: start;
 }
@@ -1225,55 +1571,56 @@ body.console-mode #analogConsole {
   align-items: center;
   justify-content: center;
   gap: 10px;
-  border: 1px dashed rgba(201, 154, 91, 0.24);
-  border-radius: 8px;
-  color: var(--ac-text-dim);
-  background: rgba(14, 12, 10, 0.45);
-  padding: 24px;
+  border: 1px dashed rgba(185, 200, 225, 0.28);
+  border-radius: 4px;
+  color: var(--ac-text-mid);
+  background: rgba(12, 15, 22, 0.65);
+  padding: 20px;
   text-align: center;
 }
 
-/* Tab 4, modulation matrix */
+/* Tab 4: ROUTES (Modulation Matrix) */
 .ac-matrix-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  flex: 0 0 30px;
+  flex: 0 0 28px;
 }
 
 .ac-matrix-wrap {
   flex: 1 1 auto;
   overflow-y: auto;
-  background: linear-gradient(180deg, #1b1815 0%, #14110f 100%);
-  border: 1px solid var(--ac-border);
-  border-radius: 6px;
+  background: rgba(10, 13, 20, 0.86);
+  border: 1px solid rgba(190, 205, 230, 0.22);
+  border-radius: 3px;
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.9);
 }
 
 .ac-matrix-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 10.5px;
+  font-size: 10px;
 }
 
 .ac-matrix-table th {
   position: sticky;
   top: 0;
   z-index: 2;
-  background: #231e1a;
-  color: var(--ac-brass);
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
+  background: #1a1e26;
+  color: #cfd6e2;
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.10em;
   text-transform: uppercase;
   text-align: left;
-  padding: 7px 8px;
-  border-bottom: 1px solid rgba(201, 154, 91, 0.22);
+  padding: 6px 8px;
+  border-bottom: 1px solid rgba(190, 205, 230, 0.24);
 }
 
 .ac-matrix-table td {
-  padding: 5px 8px;
-  border-bottom: 1px solid rgba(201, 154, 91, 0.08);
+  padding: 4px 8px;
+  border-bottom: 1px solid rgba(190, 205, 230, 0.08);
   vertical-align: middle;
 }
 
@@ -1289,30 +1636,47 @@ body.console-mode #analogConsole {
 
 .ac-bipolar-slider {
   flex: 1;
-  accent-color: var(--ac-amber);
+  accent-color: var(--console-accent);
   cursor: pointer;
 }
 
-/* Tab 5, global (analog, voice, arp, keyboard, telemetry) */
+/* Tab 5: SYSTEM (Analog Character, Voice/Portamento, Arpeggiator, Live Telemetry) */
 .ac-global-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  grid-template-rows: 1fr 1fr;
-  gap: 8px;
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 7px;
   flex: 1 1 auto;
   min-height: 0;
+}
+
+.ac-mini-field {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ac-mini-field label {
+  font-size: 7.5px;
+  font-weight: 800;
+  letter-spacing: 0.09em;
+  color: #aeb6c4;
+  text-transform: uppercase;
+  flex-shrink: 0;
 }
 
 .ac-telemetry-bars {
   display: grid;
   grid-template-columns: repeat(6, 1fr);
   gap: 6px;
-  height: 112px;
+  height: 100px;
   align-items: end;
-  padding: 8px;
-  background: #0d0b09;
-  border: 1px solid rgba(201, 154, 91, 0.2);
-  border-radius: 5px;
+  padding: 7px;
+  background: #040711;
+  border: 1px solid rgba(195, 210, 235, 0.26);
+  border-radius: 3px;
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.95);
 }
 
 .ac-spec-col {
@@ -1320,81 +1684,93 @@ body.console-mode #analogConsole {
   flex-direction: column;
   align-items: center;
   height: 100%;
-  gap: 4px;
+  gap: 3px;
 }
 
 .ac-spec-track {
   flex: 1;
   width: 100%;
   max-width: 26px;
-  background: #171411;
-  border-radius: 3px;
+  background: #0a0f1d;
+  border-radius: 2px;
   display: flex;
   align-items: flex-end;
   overflow: hidden;
-  border: 1px solid rgba(201, 154, 91, 0.14);
+  border: 1px solid rgba(94, 139, 255, 0.20);
 }
 
 .ac-spec-fill {
   width: 100%;
   height: 4%;
-  background: linear-gradient(180deg, #ffb84d 0%, #e86f2c 65%, #8f3b14 100%);
-  box-shadow: 0 0 8px rgba(245, 158, 11, 0.35);
+  background: linear-gradient(180deg, #e8f1ff 0%, #5E8BFF 42%, #2D5BFF 100%);
+  box-shadow: 0 0 8px rgba(45, 91, 255, 0.72);
   transition: height 0.06s linear;
 }
 
 .ac-spec-lbl {
   font-family: var(--ac-mono);
-  font-size: 8.5px;
-  color: var(--ac-text-dim);
+  font-size: 7.8px;
+  font-weight: 700;
+  color: #9ba5b8;
 }
 
 .ac-diag-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
+  gap: 5px;
 }
 
 .ac-diag-box {
-  background: #0e0c0a;
-  border: 1px solid rgba(201, 154, 91, 0.18);
-  border-radius: 4px;
-  padding: 5px 7px;
+  background: #040814;
+  border: 1px solid rgba(195, 210, 235, 0.24);
+  border-radius: 3px;
+  padding: 4px 6px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1.5px;
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.9);
 }
 
 .ac-diag-box span {
-  font-size: 8px;
+  font-size: 7.2px;
+  font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: var(--ac-text-dim);
+  letter-spacing: 0.07em;
+  color: #8c96a8;
 }
 
 .ac-diag-box strong {
   font-family: var(--ac-mono);
-  font-size: 11px;
-  color: var(--ac-amber-hi);
+  font-size: 10px;
+  color: var(--console-accent-hot);
+  text-shadow: 0 0 6px var(--console-accent);
+}
+
+.ac-diag-box.warn {
+  border-color: rgba(248, 113, 113, 0.65);
 }
 
 .ac-diag-box.warn strong {
-  color: #f87171;
+  color: #fca5a5;
+  text-shadow: 0 0 6px rgba(248, 113, 113, 0.65);
 }
 
-/* Sentence bar docked at the bottom in Console mode */
+/* Secondary Whisper Bar shown ONLY on non-SYNTH tabs (SYNTH embeds Whisper inside #plateCenter) */
 .ac-whisper-dock {
-  flex: 0 0 38px;
-  display: flex;
+  flex: 0 0 34px;
+  display: none;
   align-items: center;
   gap: 8px;
-  padding: 0 12px;
-  background: linear-gradient(180deg, #1b1714 0%, #12100e 100%);
-  border-top: 1px solid rgba(201, 154, 91, 0.22);
+  padding: 0 10px;
+  border-top: 1px solid rgba(195, 210, 235, 0.18);
+}
+
+.ac-whisper-dock.visible {
+  display: flex;
 }
 
 .ac-whisper-form {
-  flex: 0 1 450px;
+  flex: 0 1 460px;
   display: flex;
   align-items: center;
   gap: 5px;
@@ -1402,85 +1778,88 @@ body.console-mode #analogConsole {
 
 .ac-whisper-input {
   flex: 1;
-  background: #0c0a08;
-  border: 1px solid rgba(201, 154, 91, 0.28);
-  border-radius: 999px;
-  padding: 5px 12px;
-  color: var(--ac-text);
-  font-family: var(--ac-font);
-  font-size: 11px;
+  background: #040814;
+  border: 1px solid rgba(195, 210, 235, 0.28);
+  border-radius: 3px;
+  padding: 4px 10px;
+  color: var(--console-accent-hot);
+  font-family: var(--ac-mono);
+  font-size: 10px;
   outline: none;
   user-select: text;
   -webkit-user-select: text;
 }
 
 .ac-whisper-input:focus {
-  border-color: var(--ac-amber);
-  box-shadow: 0 0 12px rgba(245, 158, 11, 0.2);
-}
-
-.ac-whisper-input::placeholder {
-  color: var(--ac-text-dim);
+  border-color: var(--console-accent-mid);
+  box-shadow: 0 0 10px rgba(45, 91, 255, 0.35);
 }
 
 .ac-whisper-echo {
   flex: 1;
-  font-size: 10.5px;
-  color: var(--ac-amber-hi);
+  font-family: var(--ac-mono);
+  font-size: 9.5px;
+  color: #8eb0ff;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  opacity: 0.88;
 }
 
-/* Thin scrollbars */
+/* Scrollbars inside RACK & ROUTES */
 #analogConsole ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 #analogConsole ::-webkit-scrollbar-track {
-  background: #100e0c;
+  background: #07090d;
 }
 #analogConsole ::-webkit-scrollbar-thumb {
-  background: rgba(201, 154, 91, 0.3);
+  background: rgba(160, 178, 210, 0.28);
   border-radius: 3px;
 }
 #analogConsole ::-webkit-scrollbar-thumb:hover {
-  background: rgba(245, 158, 11, 0.55);
+  background: rgba(94, 139, 255, 0.55);
 }
 
-/* Drag-and-drop of LFO, ENV and macro sources onto knobs */
-.ac-knob-wrap {
-  position: relative;
-}
+/* Modulation Drag-and-Drop, Mod Badges, Tooltip & Context Menu */
 .ac-mod-drag-handle {
-  appearance: none;
-  border: 1px solid rgba(94, 234, 212, 0.45);
-  background: rgba(16, 40, 42, 0.85);
-  color: #7df5e3;
-  font-family: var(--ac-mono);
-  font-size: 8.5px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  padding: 2px 6px;
-  border-radius: 3px;
   cursor: grab;
-  margin-left: auto;
   user-select: none;
   touch-action: none;
-  transition: background 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
 }
-.ac-mod-drag-handle:hover {
-  background: rgba(24, 62, 66, 0.95);
-  border-color: #5eead4;
-  box-shadow: 0 0 8px rgba(94, 234, 212, 0.35);
+
+.ac-mod-drag-handle:active {
+  cursor: grabbing;
 }
-.ac-mod-drag-handle:active { cursor: grabbing; }
+
 .ac-mod-drag-handle.armed {
-  background: #5eead4;
-  color: #0b2426;
-  border-color: #b8fff5;
-  box-shadow: 0 0 14px rgba(94, 234, 212, 0.75);
+  background-image: var(--cap-act, url('./assets/console/btn_active.webp'));
+  color: #ffffff;
+  box-shadow: 0 0 12px rgba(45, 91, 255, 0.85);
+}
+
+#acTooltip {
+  position: fixed;
+  z-index: 120;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, -100%);
+  background: rgba(5, 9, 20, 0.96);
+  border: 1px solid rgba(94, 139, 255, 0.78);
+  border-radius: 3px;
+  padding: 3px 8px;
+  font-family: var(--ac-mono);
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--console-accent-hot);
+  text-shadow: 0 0 6px var(--console-accent);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.88), 0 0 10px rgba(45, 91, 255, 0.35);
+  white-space: nowrap;
+  transition: opacity 0.08s ease;
+}
+
+#acTooltip.show {
+  opacity: 1;
 }
 
 #acModGhost {
@@ -1488,140 +1867,145 @@ body.console-mode #analogConsole {
   z-index: 9999;
   pointer-events: none;
   padding: 4px 10px;
-  border-radius: 999px;
-  background: rgba(14, 38, 42, 0.96);
-  border: 1.5px solid #5eead4;
-  color: #b8fff5;
+  border-radius: 3px;
+  background: rgba(5, 10, 24, 0.96);
+  border: 1.5px solid var(--console-accent-mid);
+  color: var(--console-accent-hot);
   font-family: var(--ac-mono);
-  font-size: 10px;
+  font-size: 9.5px;
   font-weight: 700;
   letter-spacing: 0.08em;
-  box-shadow: 0 0 18px rgba(94, 234, 212, 0.55);
+  box-shadow: 0 0 18px rgba(45, 91, 255, 0.65);
   transform: translate(-50%, -135%);
   display: none;
 }
-#acModGhost.show { display: block; }
 
-body.ac-mod-dragging .ac-knob-wrap.mod-target .ac-knob-svg {
-  filter: drop-shadow(0 0 5px rgba(94, 234, 212, 0.45));
+#acModGhost.show {
+  display: block;
 }
+
+body.ac-mod-dragging .ac-knob-wrap.mod-target .rk-dial {
+  filter: drop-shadow(0 0 6px rgba(45, 91, 255, 0.65));
+}
+
 body.ac-mod-dragging .ac-knob-wrap.mod-target::after {
   content: '';
   position: absolute;
   inset: -2px;
-  border-radius: 6px;
-  border: 1px dashed rgba(94, 234, 212, 0.38);
+  border-radius: 4px;
+  border: 1px dashed rgba(94, 139, 255, 0.52);
   pointer-events: none;
 }
+
 body.ac-mod-dragging .ac-knob-wrap.mod-drop-hover::after {
-  border: 1.5px solid #5eead4;
-  background: rgba(94, 234, 212, 0.14);
-  box-shadow: 0 0 12px rgba(94, 234, 212, 0.55);
+  border: 1.5px solid var(--console-accent-hot);
+  background: rgba(45, 91, 255, 0.22);
+  box-shadow: 0 0 12px rgba(45, 91, 255, 0.72);
 }
 
 .ac-mod-badge {
   position: absolute;
-  top: -3px;
-  right: -3px;
-  z-index: 4;
-  min-width: 15px;
-  height: 13px;
-  padding: 0 3px;
-  border-radius: 999px;
-  background: #0d2b2e;
-  border: 1px solid #5eead4;
-  color: #8af7e8;
+  top: -2px;
+  right: -4px;
+  z-index: 5;
+  padding: 0 3.5px;
+  height: 11px;
+  line-height: 10px;
+  background: #040816;
+  border: 1px solid rgba(94, 139, 255, 0.85);
+  border-radius: 2px;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.88), 0 0 6px rgba(45, 91, 255, 0.52);
   font-family: var(--ac-mono);
-  font-size: 7.5px;
+  font-size: 6.4px;
   font-weight: 700;
-  line-height: 11px;
+  color: var(--console-accent-hot);
+  text-shadow: 0 0 5px var(--console-accent);
   text-align: center;
   cursor: ns-resize;
   touch-action: none;
-  box-shadow: 0 0 6px rgba(94, 234, 212, 0.45);
   display: none;
 }
-.ac-mod-badge.show { display: block; }
+
+.ac-mod-badge.show {
+  display: block;
+}
 
 #acModMenu {
   position: fixed;
   z-index: 9998;
-  min-width: 196px;
-  background: linear-gradient(180deg, #241f1a 0%, #15120f 100%);
-  border: 1px solid rgba(245, 158, 11, 0.5);
-  border-radius: 7px;
+  min-width: 198px;
+  background: linear-gradient(180deg, #1b2029 0%, #0d1017 100%);
+  border: 1px solid rgba(94, 139, 255, 0.62);
+  border-radius: 4px;
   padding: 6px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.85);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.92), 0 0 14px rgba(45, 91, 255, 0.25);
   display: none;
   flex-direction: column;
   gap: 4px;
-  font-size: 10.5px;
-  color: #efe3cf;
+  font-size: 10px;
+  color: #e4ebf7;
 }
-#acModMenu.open { display: flex; }
+
+#acModMenu.open {
+  display: flex;
+}
+
 .ac-mod-menu-title {
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.10em;
   text-transform: uppercase;
-  color: var(--ac-amber-hi);
+  color: #9ec0ff;
   padding: 2px 4px 4px;
-  border-bottom: 1px solid rgba(201, 154, 91, 0.2);
+  border-bottom: 1px solid rgba(185, 200, 225, 0.18);
 }
+
 .ac-mod-menu-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: 3px;
 }
+
 .ac-mod-menu-btn {
   appearance: none;
-  border: 1px solid rgba(201, 154, 91, 0.22);
-  background: #181411;
-  color: #e6d7be;
+  border: 1px solid rgba(185, 200, 225, 0.22);
+  background: #0d111a;
+  color: #d6e2f5;
   font-family: var(--ac-mono);
-  font-size: 9.5px;
+  font-size: 9px;
   padding: 4px 6px;
-  border-radius: 4px;
+  border-radius: 3px;
   cursor: pointer;
   text-align: left;
 }
+
 .ac-mod-menu-btn:hover {
-  border-color: #5eead4;
-  background: #132a2c;
-  color: #9bf7eb;
+  border-color: var(--console-accent-mid);
+  background: #101c38;
+  color: #ffffff;
 }
+
 .ac-mod-menu-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
   padding: 3px 5px;
-  background: rgba(94, 234, 212, 0.08);
-  border: 1px solid rgba(94, 234, 212, 0.25);
-  border-radius: 4px;
+  background: rgba(45, 91, 255, 0.14);
+  border: 1px solid rgba(94, 139, 255, 0.36);
+  border-radius: 3px;
   font-family: var(--ac-mono);
-  font-size: 9.5px;
+  font-size: 9px;
+  color: var(--console-accent-hot);
 }
+
 .ac-mod-menu-x {
   appearance: none;
   border: none;
-  background: rgba(255, 92, 72, 0.22);
-  color: #ff9c8e;
-  border-radius: 3px;
-  padding: 1px 5px;
+  background: transparent;
+  color: #fca5a5;
+  font-size: 12px;
+  line-height: 1;
   cursor: pointer;
-  font-size: 9.5px;
-}
-.ac-mod-menu-x:hover { background: rgba(255, 92, 72, 0.45); }
-
-/* Keep the active creature visible in the existing console brand area. */
-body.console-mode .ac-brand { visibility: hidden; min-width: 76px; }
-body.console-mode #glCanvas {
-  inset: 3px auto auto 24px;
-  width: 76px;
-  height: 36px;
-  object-fit: contain;
-  pointer-events: none;
-  z-index: 41;
-  border-radius: 5px;
+  padding: 0 2px;
 }

@@ -230,6 +230,7 @@ test("mimeForPath maps web, media, and fallback MIME types accurately", () => {
   assert.equal(mimeForPath("albedo.jpg"), "image/jpeg");
   assert.equal(mimeForPath("photo.jpeg"), "image/jpeg");
   assert.equal(mimeForPath("sprite.png"), "image/png");
+  assert.equal(mimeForPath("porthole_ring.webp"), "image/webp");
   assert.equal(mimeForPath("icon.svg"), "image/svg+xml");
   assert.equal(mimeForPath("states.mp4"), "video/mp4");
   assert.equal(mimeForPath("clip.webm"), "video/webm");
@@ -304,6 +305,10 @@ test("repo web/manifest.txt and CMakeLists.txt wire all assets with video/mp4 fo
   }
 
   assert.equal(byUrl.get("creatures/alive/states.mp4")?.mime, "video/mp4");
+  assert.equal(byUrl.get("web/assets/console/porthole_ring.webp")?.mime, "image/webp");
+  assert.equal(byUrl.get("web/assets/console/hero_knob_atlas64.webp")?.mime, "image/webp");
+  assert.equal(byUrl.get("web/assets/console/small_knob_atlas64.webp")?.mime, "image/webp");
+  assert.equal(byUrl.get("web/console-hardware.mjs")?.mime, "text/javascript");
   assert.equal(byUrl.get("index.html")?.srcPath, "web/index.html");
   assert.equal(byUrl.get("juce.js")?.srcPath, "web/juce.js");
   assert.equal(byUrl.get("params.json")?.srcPath, "lang/schema/params.json");
