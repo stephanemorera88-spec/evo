@@ -514,14 +514,26 @@ export function createPageController(schema, opts = {}) {
   let lastSentence = '';
   let lastSentenceAt = -Infinity;
 
+  const isPreview = key => key === 'audition_one_shot' || key.startsWith('ptr_');
+  // Native hosts arbitrate against live MIDI on the audio thread. Older
+  // hosts can only use the last meter frame.
+  const canPreview = () => !holdLatchEnabled && !activeVoices.size && (!!host.previewOn || !(feat.voices > 0));
+
   function triggerVoice(noteId, midiNote, velocity = 0.85) {
     releaseVoice(noteId);
-    const automatic = noteId === 'audition_one_shot';
-    // The explicit key takes over the timer's release as well as its attack.
-    if (!automatic && host.previewOn && activeVoices.get('audition_one_shot') === midiNote) {
-      activeVoices.delete('audition_one_shot');
-      clearTimer(auditionTimerId);
-      auditionTimerId = null;
+    const automatic = isPreview(noteId);
+    if (!automatic && host.previewOn) {
+      // A native preview may have been suppressed by MIDI. Always send the
+      // explicit attack, and never let a timer or pointer release it later.
+      for (const [key, pitch] of activeVoices) {
+        if (!isPreview(key)) continue;
+        if (pitch === midiNote) activeVoices.delete(key);
+        else releaseVoice(key);
+        if (key === 'audition_one_shot') {
+          clearTimer(auditionTimerId);
+          auditionTimerId = null;
+        }
+      }
     }
     const sounding = [...activeVoices.values()].includes(midiNote);
     activeVoices.set(noteId, midiNote);
@@ -553,10 +565,7 @@ export function createPageController(schema, opts = {}) {
   }
 
   function triggerAuditionPreview(explicitNote = null) {
-    if (holdLatchEnabled) return;
-    if (activeVoices.size === 0) {
-      // Older hosts lack audio-side arbitration, so fall back to the last meter frame.
-      if (!host.previewOn && (Number.isFinite(feat.voices) ? feat.voices : 0) > 0) return;
+    if (canPreview()) {
       if (auditionTimerId != null) {
         clearTimer(auditionTimerId);
         auditionTimerId = null;
@@ -736,6 +745,9 @@ export function createPageController(schema, opts = {}) {
     }
     lastSentence = text;
     lastSentenceAt = nowMs;
+    // A queued drag frame must reach the engine before a newer sentence
+    // can supersede it, even when both arrive within one animation frame.
+    flushPreview();
 
     const p = session.patch;
     plog(
@@ -1037,8 +1049,8 @@ export function createPageController(schema, opts = {}) {
 
     // Single-note sound audition by screen region: left = C2, center = C3, right = C4.
     const midiNote = nx < 0.38 ? 36 : nx < 0.68 ? 48 : 60;
-    const noteKey = `ptr_${pointerId}`;
-    triggerVoice(noteKey, midiNote, 0.72 + 0.25 * ny);
+    const noteKey = canPreview() ? `ptr_${pointerId}` : null;
+    if (noteKey) triggerVoice(noteKey, midiNote, 0.72 + 0.25 * ny);
 
     const pt = resolveCanvasCoords(clientX, clientY, w, h, canvasRect);
     const rawZone = typeof zoneAt === 'function' ? zoneAt(pt.x, pt.y) : screenZoneAt(pt.x, pt.y);

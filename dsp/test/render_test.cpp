@@ -259,6 +259,61 @@ static void modRouteSweep (int& pass, int& fail)
     ok ? ++pass : ++fail;
 }
 
+// Compare against the same samples of an untouched held note. Comparing adjacent
+// windows would count free-running LFOs and oscillator drift as successful edits.
+static void heldEdits (int& pass, int& fail)
+{
+    for (int mode : { E::voice_mode::mono, E::voice_mode::poly })
+    {
+        Patch patch;
+        patch.statics = { { "voice.mode", (float) mode }, { "oscA.route", (float) E::oscA_route::filter1 },
+                          { "oscB.route", (float) E::oscB_route::filter1 }, { "filter1.on", 1.f },
+                          { "filter1.cutoff", 915.f }, { "lfo1.sync", 0.f }, { "lfo1.rate", 1.2f } };
+        auto& slot = patch.rack.slots[patch.rack.slotCount++];
+        slot.type = (int) FX::Type::distortion;
+        for (int i = 0; i < FX::kTypes[slot.type].numParams; ++i) slot.p[i] = FX::kTypes[slot.type].params[i].def;
+        slot.p[FX::distortion::drive] = 0.18f;
+        slot.p[FX::distortion::mix] = 0.42f;
+        patch.rack.rows[patch.rack.rowCount++] = { Cat::modSources::lfo1, pid ("filter1.cutoff"), 0.28f };
+        patch.rack.rows[patch.rack.rowCount++] = { Cat::modSources::macro1, pid ("oscA.level"), -0.5f };
+
+        auto render = [&] (auto edit) {
+            auto core = makeCore (patch, {});
+            std::vector<float> l (24000), r (24000);
+            core->noteOn (48, 0.8f);
+            core->process (l.data(), r.data(), 24000);
+            edit (*core);
+            core->process (l.data(), r.data(), 24000);
+            const bool held = core->previewBusy() && core->getFeatures().voices == 1;
+            return std::pair { std::move (l), held };
+        };
+        const auto [reference, initialHeld] = render ([] (Core&) {});
+        auto check = [&] (const char* label, auto edit) {
+            const auto [edited, held] = render (edit);
+            const double diff = relDiff (reference, edited);
+            const bool ok = initialHeld && held && rmsOf (reference) > 1.e-4 && rmsOf (edited) > 1.e-4 && audible (diff);
+            std::printf ("held %s %-22s relative difference %.5f %s\n",
+                         mode == E::voice_mode::mono ? "mono" : "poly", label, diff, ok ? "PASS" : "FAIL");
+            ok ? ++pass : ++fail;
+        };
+        const std::pair<const char*, float> edits[] = {
+            { "oscA.wavetable", (float) Cat::wavetables::brass }, { "oscA.wtPos", 0.1f },
+            { "filter1.cutoff", 400.f }, { "env1.sustain", 0.35f }, { "lfo1.rate", 4.f },
+            { "macro1.value", 0.8f }, { "master.level", 0.5f }
+        };
+        for (auto [id, value] : edits)
+            check (id, [&] (Core& c) { c.setParamTarget (pid (id), value, 18.f); });
+        check ("drive", [] (Core& c) {
+            c.setParamTarget (Core::slotParamIndex (0, FX::distortion::drive), 0.33f);
+        });
+        check ("matrix depth", [&] (Core& c) {
+            auto rack = patch.rack;
+            rack.rows[0].amount = 0.38f;
+            c.publishRack (rack);
+        });
+    }
+}
+
 int main()
 {
     const float sr = 48000.f; const int block = 256;
@@ -293,6 +348,7 @@ int main()
     core.noteOn (36, 0.8f);
     Metrics prev = render(); // settle
     int pass = 0, fail = 0;
+    heldEdits (pass, fail);
     std::printf ("%-60s %8s %9s %8s %7s %8s %7s %8s  %s\n", "case", "rms", "centroid", "pitch", "high", "lowMid", "width", "sideb", "verdict");
     for (auto& cs : cases)
     {
@@ -427,6 +483,35 @@ int main()
         const bool monoOk = monoVoices == 1 && fm.pitchHz > 250.f && fm.pitchHz < 275.f;
         std::printf ("%-60s voices %d finalPitch %.1f Hz  %s\n", "mono mode holds 1 voice and glides to target note", monoVoices, fm.pitchHz, monoOk ? "PASS" : "FAIL");
         monoOk ? ++pass : ++fail;
+
+        mc.noteOff (60);
+        mc.process (fl.data(), fr.data(), (int) fl.size());
+        const Metrics back = measure (fl, fr, sr);
+        const bool restored = back.rms > 0.001f && back.pitchHz > 125.f && back.pitchHz < 136.f;
+        std::printf ("mono returns to held C3: %.1f Hz rms %.4f %s\n", back.pitchHz, back.rms, restored ? "PASS" : "FAIL");
+        restored ? ++pass : ++fail;
+
+        mc.noteOff (48);
+        mc.process (fl.data(), fr.data(), (int) fl.size());
+        bool stackOk = ! mc.previewBusy() && mc.getFeatures().voices == 0;
+        set (mc, "voice.mode", (float) E::voice_mode::legato);
+        mc.applyPending();
+        mc.noteOn (48, 0.8f);
+        mc.noteOn (55, 0.6f);
+        mc.noteOn (60, 0.7f);
+        mc.noteOff (55); // non-current release must not disturb the top
+        mc.process (fl.data(), fr.data(), (int) fl.size());
+        stackOk &= measure (fl, fr, sr).pitchHz > 250.f;
+        mc.noteOff (60);
+        mc.process (fl.data(), fr.data(), (int) fl.size());
+        const Metrics legato = measure (fl, fr, sr);
+        stackOk &= legato.rms > 0.001f && legato.pitchHz > 125.f && legato.pitchHz < 136.f;
+        mc.allNotesOff();
+        mc.noteOn (64, 0.8f);
+        mc.noteOff (64);
+        stackOk &= ! mc.previewBusy();
+        std::printf ("legato last key priority and panic cleanup %s\n", stackOk ? "PASS" : "FAIL");
+        stackOk ? ++pass : ++fail;
 
         // Sustain pedal (CC64) holds released note until pedal up
         Core sc; sc.prepare (sr, block);
