@@ -1,6 +1,13 @@
 <!doctype html>
 <html lang="en">
 <head>
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-4VT0HXS4B4"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+  gtag('config', 'G-4VT0HXS4B4');
+</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>EVO. Free Open Source Mac Synth (AU, VST3, Standalone).</title>
@@ -275,7 +282,7 @@ python3 -m http.server 8000
       <p>Grab the universal macOS 13+ installer from <a href="https://github.com/stephanemorera88-spec/evo/releases">GitHub Releases</a>. One click installs <code>EVO.app</code>, <code>EVO.vst3</code> (Ableton, FL Studio, Reaper, Bitwig), <code>EVO.component</code> (Logic Pro, GarageBand), and one shared asset library.</p>
       <p class="dim">macOS will warn on first open because this installer is not notarized with Apple yet. Right-click <code>EVO-0.1.0-macOS-installer.pkg</code> and choose Open (or open System Settings, go to Privacy &amp; Security, and click Open Anyway).</p>
       <div class="row">
-        <a class="btn" href="https://github.com/stephanemorera88-spec/evo/releases/download/v0.1.0/EVO-0.1.0-macOS-installer.pkg">Download Mac installer (.pkg)</a>
+        <a class="btn" id="downloadPkgBtn" href="https://github.com/stephanemorera88-spec/evo/releases/download/v0.1.0/EVO-0.1.0-macOS-installer.pkg">Download Mac installer (.pkg)</a>
       </div>
     </div>
     <div>
@@ -299,6 +306,15 @@ cmake --build build --target EVO_Standalone EVO_VST3 EVO_AU -j 8</code></pre>
 <script type="module">
   import createCreature from "./creatures/alive-3d/creature.js";
   import { createTrackPlayer, parseTrack, FRAME_RATE } from "./web/tracks.mjs";
+
+  const dlBtn = document.getElementById("downloadPkgBtn");
+  if (dlBtn) dlBtn.addEventListener("click", () => {
+    if (typeof window.gtag === "function") window.gtag("event", "download_pkg", { file_name: "EVO-0.1.0-macOS-installer.pkg", version: "0.1.0" });
+  });
+  const demoVid = document.querySelector("#demo video");
+  if (demoVid) demoVid.addEventListener("play", () => {
+    if (typeof window.gtag === "function") window.gtag("event", "play_demo_video", { video_title: "evo-v0.1.0-demo" });
+  }, { once: true });
 
   const TRACKS = [
     ["silence", "Rest"],
