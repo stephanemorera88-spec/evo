@@ -1,4 +1,0 @@
-User-agent: *
-Allow: /
-
-Sitemap: https://stephanemorera88-spec.github.io/evo/sitemap.xml
